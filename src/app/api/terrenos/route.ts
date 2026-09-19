@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getProyectos, updateTerrenoEstado, getDb } from '@/lib/db';
+import { getProyectos, updateTerrenoEstado } from '@/lib/db';
+import { getSession } from '@/lib/auth';
+import { TERRENO_ESTADOS } from '@/types';
 
 export async function GET() {
   const proyectos = getProyectos();
@@ -7,18 +9,38 @@ export async function GET() {
 }
 
 export async function PATCH(request: NextRequest) {
-  const body = await request.json();
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+  }
+  if (session.rol !== 'vendedor') {
+    return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'JSON inválido' }, { status: 400 });
+  }
   const { id_terreno, proyecto_id, estado } = body;
 
-  if (!id_terreno || !proyecto_id || !estado) {
-    return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+  if (
+    typeof id_terreno !== 'string' ||
+    typeof proyecto_id !== 'string' ||
+    typeof estado !== 'string'
+  ) {
+    return NextResponse.json({ error: 'Faltan campos requeridos' }, { status: 400 });
   }
 
-  const valid = ['libre', 'en_visita', 'apartado', 'vendido'];
-  if (!valid.includes(estado)) {
-    return NextResponse.json({ error: 'Invalid estado' }, { status: 400 });
+  if (!TERRENO_ESTADOS.includes(estado as (typeof TERRENO_ESTADOS)[number])) {
+    return NextResponse.json({ error: 'Estado inválido' }, { status: 400 });
   }
 
-  updateTerrenoEstado(id_terreno, proyecto_id, estado);
+  const changed = updateTerrenoEstado(id_terreno, proyecto_id, estado);
+  if (changed === 0) {
+    return NextResponse.json({ error: 'Terreno no encontrado' }, { status: 404 });
+  }
+
   return NextResponse.json({ success: true });
 }

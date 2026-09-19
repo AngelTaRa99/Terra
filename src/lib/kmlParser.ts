@@ -1,4 +1,5 @@
 import { Proyecto, Terreno, TerrenoEstado } from '@/types';
+import JSZip from 'jszip';
 
 function parseEstado(desc: string): TerrenoEstado {
   if (/\bvendido\b/i.test(desc)) return 'vendido';
@@ -89,11 +90,25 @@ function parseKmlText(xml: string): Terreno[] {
   return terrenos;
 }
 
+async function loadKmlText(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to fetch ${url}`);
+
+  if (/\.kmz$/i.test(url)) {
+    const zip = await JSZip.loadAsync(await res.arrayBuffer());
+    const entry = Object.values(zip.files).find(
+      (f) => !f.dir && /\.kml$/i.test(f.name)
+    );
+    if (!entry) throw new Error(`KMZ ${url} has no KML entry`);
+    return entry.async('text');
+  }
+
+  return res.text();
+}
+
 export async function fetchKmlAsProyecto(url: string, proyectoId?: string): Promise<Proyecto | null> {
   try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const xml = await res.text();
+    const xml = await loadKmlText(url);
     const terrenos = parseKmlText(xml).map((t) => ({
       ...t,
       proyecto_id: proyectoId ?? t.proyecto_id,

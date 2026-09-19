@@ -2,6 +2,26 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import { MOCK_PROYECTOS } from './mockData';
+import { hashPassword } from './auth';
+import { TerrenoEstado } from '@/types';
+
+interface TerrenoRow {
+  id_terreno: string;
+  proyecto_id: string;
+  area_m2: number;
+  perimetro: number;
+  precio_metro_cuadrado: number;
+  estado: TerrenoEstado;
+  ubicacion: string;
+  medidas_lados: string;
+}
+
+interface ProyectoRow {
+  id: string;
+  nombre: string;
+  archivo_kmz_url: string;
+  coordenadas_centro: string;
+}
 
 const DB_DIR = path.join(process.cwd(), 'data');
 const DB_PATH = path.join(DB_DIR, 'terra.db');
@@ -28,6 +48,15 @@ function initSchema() {
       medidas_lados TEXT NOT NULL,
       PRIMARY KEY (id_terreno, proyecto_id),
       FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS usuarios (
+      id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL,
+      nombre TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      rol TEXT NOT NULL
     );
   `);
 }
@@ -61,6 +90,17 @@ function seedIfEmpty() {
     }
   });
   tx();
+
+  const userCount = db!.prepare('SELECT COUNT(*) as c FROM usuarios').get() as { c: number };
+  if (userCount.c === 0) {
+    const insertUser = db!.prepare(
+      'INSERT INTO usuarios (id, tenant_id, nombre, email, password_hash, rol) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    const pw = process.env.DEMO_PASSWORD ?? 'demo1234';
+    const pwHash = hashPassword(pw);
+    insertUser.run('u-alpha', 'inmobiliaria-alpha', 'Vendedor Alpha', 'vendedor@alpha.com', pwHash, 'vendedor');
+    insertUser.run('u-beta', 'beta-bienes-raices', 'Vendedor Beta', 'vendedor@beta.com', pwHash, 'vendedor');
+  }
 }
 
 export function getDb(): Database.Database {
@@ -77,7 +117,7 @@ export function getDb(): Database.Database {
 export function getTerrenosByProyecto(proyectoId: string) {
   const rows = getDb()
     .prepare('SELECT * FROM terrenos WHERE proyecto_id = ?')
-    .all(proyectoId) as any[];
+    .all(proyectoId) as TerrenoRow[];
 
   return rows.map((r) => ({
     id_terreno: r.id_terreno,
@@ -94,7 +134,7 @@ export function getTerrenosByProyecto(proyectoId: string) {
 export function getProyectos() {
   const rows = getDb()
     .prepare('SELECT * FROM proyectos')
-    .all() as any[];
+    .all() as ProyectoRow[];
 
   return rows.map((r) => ({
     id: r.id,
@@ -105,10 +145,27 @@ export function getProyectos() {
   }));
 }
 
-export function updateTerrenoEstado(id_terreno: string, proyecto_id: string, estado: string) {
-  getDb()
+export function updateTerrenoEstado(id_terreno: string, proyecto_id: string, estado: string): number {
+  const info = getDb()
     .prepare('UPDATE terrenos SET estado = ? WHERE id_terreno = ? AND proyecto_id = ?')
     .run(estado, id_terreno, proyecto_id);
+  return info.changes;
+}
+
+export function findUsuarioByEmail(email: string) {
+  const row = getDb().prepare('SELECT * FROM usuarios WHERE email = ?').get(email) as
+    | {
+        id: string;
+        tenant_id: string;
+        nombre: string;
+        email: string;
+        password_hash: string;
+        rol: 'vendedor' | 'visitante';
+      }
+    | undefined;
+  if (!row) return null;
+  const { password_hash, ...safe } = row;
+  return { ...safe, passwordHash: password_hash };
 }
 
 export function closeDb() {

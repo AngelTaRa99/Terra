@@ -7,6 +7,7 @@ import { useTenant } from '@/lib/TenantProvider';
 interface TerrainSidebarProps {
   terreno: Terreno | null;
   isLoggedIn: boolean;
+  now: number;
   onClose: () => void;
   onEstadoChange?: (id: string, estado: TerrenoEstado) => void;
   visitaEndTimes?: Record<string, number>;
@@ -26,9 +27,17 @@ const ESTADO_COLOR: Record<TerrenoEstado, string> = {
   vendido: 'bg-green-100 text-green-800',
 };
 
+function formatVisita(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${min} min ${sec} s`;
+}
+
 export function TerrainSidebar({
   terreno,
   isLoggedIn,
+  now,
   onClose,
   onEstadoChange,
   visitaEndTimes = {},
@@ -39,7 +48,7 @@ export function TerrainSidebar({
 
   return (
     <div className="absolute inset-y-0 right-0 z-30">
-      <div className="h-full w-80 overflow-y-auto border border-gray-200 bg-white p-6 shadow-xl rounded-l-xl">
+      <div className="h-full w-[min(20rem,88vw)] overflow-y-auto border border-gray-200 bg-white p-4 shadow-xl rounded-l-xl md:w-80 md:p-6">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold" style={{ color: 'var(--color-primary)' }}>
             {terreno.id_terreno}
@@ -62,7 +71,7 @@ export function TerrainSidebar({
           </span>
           {terreno.estado === 'en_visita' && visitaEndTimes[terreno.id_terreno] && (
             <span className="text-xs font-mono text-gray-400">
-              {Math.max(0, Math.ceil((visitaEndTimes[terreno.id_terreno] - Date.now()) / 1000))}s
+              {formatVisita(visitaEndTimes[terreno.id_terreno] - now)}
             </span>
           )}
         </div>
@@ -115,10 +124,14 @@ export function TerrainSidebar({
 
         {isLoggedIn ? (
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-gray-500">
+            <label
+              htmlFor="cambiar-estado"
+              className="block text-xs font-semibold uppercase tracking-wide text-gray-500"
+            >
               Cambiar estado
             </label>
             <select
+              id="cambiar-estado"
               value={terreno.estado}
               onChange={(e) =>
                 onEstadoChange?.(terreno.id_terreno, e.target.value as TerrenoEstado)

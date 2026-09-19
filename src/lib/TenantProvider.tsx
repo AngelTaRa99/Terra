@@ -1,27 +1,26 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, useMemo } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { TenantConfig, getTenant, TENANTS, TENANT_DEFAULT_ID } from '@/config/tenant';
 
 interface TenantContextValue {
   tenant: TenantConfig;
+  tenants: TenantConfig[];
+  tenantId: string;
   setTenantId: (id: string) => void;
 }
 
 const TenantContext = createContext<TenantContextValue | null>(null);
 
+function defaultTenantId(): string {
+  const fromEnv = process.env.NEXT_PUBLIC_TENANT_ID;
+  return fromEnv && TENANTS[fromEnv] ? fromEnv : TENANT_DEFAULT_ID;
+}
+
 export function TenantProvider({ children }: { children: React.ReactNode }) {
-  const [tenantId, setTenantId] = useState<string>(TENANT_DEFAULT_ID);
-
+  const [tenantId, setTenantId] = useState<string>(defaultTenantId);
   const tenant = useMemo(() => getTenant(tenantId), [tenantId]);
-
-  useEffect(() => {
-    const host = typeof window !== 'undefined' ? window.location.host : '';
-    if (host) {
-      const matched = Object.values(TENANTS).find((t) => host.includes(t.domain));
-      if (matched) setTenantId(matched.id);
-    }
-  }, []);
+  const tenants = useMemo(() => Object.values(TENANTS), []);
 
   useEffect(() => {
     const t = tenant.theme;
@@ -32,11 +31,12 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     root.style.setProperty('--color-map-bg', t.mapBackground);
   }, [tenant]);
 
-  return (
-    <TenantContext.Provider value={{ tenant, setTenantId }}>
-      {children}
-    </TenantContext.Provider>
+  const value = useMemo(
+    () => ({ tenant, tenants, tenantId, setTenantId }),
+    [tenant, tenants, tenantId]
   );
+
+  return <TenantContext.Provider value={value}>{children}</TenantContext.Provider>;
 }
 
 export function useTenant(): TenantContextValue {

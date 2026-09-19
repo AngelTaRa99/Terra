@@ -1,5 +1,12 @@
 export type TerrenoEstado = 'libre' | 'en_visita' | 'apartado' | 'vendido';
 
+export const TERRENO_ESTADOS: readonly TerrenoEstado[] = [
+  'libre',
+  'en_visita',
+  'apartado',
+  'vendido',
+];
+
 export interface Coordenada {
   lat: number;
   lng: number;

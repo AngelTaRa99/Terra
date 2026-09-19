@@ -1,8 +1,7 @@
 'use client';
 
 import { Proyecto, TerrenoEstado } from '@/types';
-import { useRef, useState, useCallback } from 'react';
-import { useTenant } from '@/lib/TenantProvider';
+import { useRef, useState, useCallback, memo } from 'react';
 
 interface MapContainerProps {
   project: Proyecto | null;
@@ -19,6 +18,27 @@ const ESTADO_STYLE: Record<TerrenoEstado, { fill: string; stroke: string }> = {
 
 const SVG_W = 800;
 const SVG_H = 600;
+const DRAG_THRESHOLD = 3;
+const PINCH_MIN_DIST = 12;
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 20;
+
+interface DragState {
+  startX: number;
+  startY: number;
+  panStartX: number;
+  panStartY: number;
+  moved: boolean;
+}
+
+interface PinchState {
+  distStart: number;
+  zoomStart: number;
+  panStartX: number;
+  panStartY: number;
+  midStartX: number;
+  midStartY: number;
+}
 
 function centerOf(coords: { lat: number; lng: number }[]) {
   const latSum = coords.reduce((s, c) => s + c.lat, 0);
@@ -38,14 +58,44 @@ function toPixel(
   };
 }
 
-export function MapContainer({ project, onTerrenoClick, selectedTerrenoId }: MapContainerProps) {
+export const MapContainer = memo(function MapContainer({
+  project,
+  onTerrenoClick,
+  selectedTerrenoId,
+}: MapContainerProps) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const dragRef = useRef<{ startX: number; startY: number; panX: number; panY: number; moved: boolean } | null>(null);
-  const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const pinchRef = useRef<PinchState | null>(null);
 
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
-  const { tenant } = useTenant();
+  const panRef = useRef({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+
+  const applyTransform = useCallback(
+    (nextPan: { x: number; y: number }, nextZoom: number) => {
+      panRef.current = nextPan;
+      zoomRef.current = nextZoom;
+      setPan(nextPan);
+      setZoom(nextZoom);
+    },
+    []
+  );
+
+  // Mapea coordenadas de pantalla a coordenadas del viewBox, teniendo en cuenta
+  // el letterboxing que produce preserveAspectRatio="xMidYMid meet".
+  const getSvgPoint = useCallback((clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const rect = svg.getBoundingClientRect();
+    const scale = Math.min(rect.width / SVG_W, rect.height / SVG_H);
+    const offsetX = (rect.width - SVG_W * scale) / 2;
+    const offsetY = (rect.height - SVG_H * scale) / 2;
+    return {
+      x: (clientX - rect.left - offsetX) / scale,
+      y: (clientY - rect.top - offsetY) / scale,
+    };
+  }, []);
 
   if (!project || project.terrenos.length === 0) {
     return (
@@ -63,19 +113,19 @@ export function MapContainer({ project, onTerrenoClick, selectedTerrenoId }: Map
   const lngSpan = Math.max(...allLngs) - Math.min(...allLngs) || 0.001;
   const baseScale = Math.min(SVG_W * 0.8 / lngSpan, SVG_H * 0.8 / latSpan);
 
-  const getSvgPoint = useCallback((clientX: number, clientY: number) => {
-    const svg = svgRef.current;
-    if (!svg) return { x: 0, y: 0 };
-    const rect = svg.getBoundingClientRect();
-    return {
-      x: ((clientX - rect.left) / rect.width) * SVG_W,
-      y: ((clientY - rect.top) / rect.height) * SVG_H,
+  const startDrag = (clientX: number, clientY: number) => {
+    const pt = getSvgPoint(clientX, clientY);
+    dragRef.current = {
+      startX: pt.x,
+      startY: pt.y,
+      panStartX: panRef.current.x,
+      panStartY: panRef.current.y,
+      moved: false,
     };
-  }, []);
+  };
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    const pt = getSvgPoint(e.clientX, e.clientY);
-    dragRef.current = { startX: pt.x, startY: pt.y, panX: pan.x, panY: pan.y, moved: false };
+    startDrag(e.clientX, e.clientY);
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
@@ -84,9 +134,9 @@ export function MapContainer({ project, onTerrenoClick, selectedTerrenoId }: Map
     const pt = getSvgPoint(e.clientX, e.clientY);
     const dx = pt.x - d.startX;
     const dy = pt.y - d.startY;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) d.moved = true;
+    if (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD) d.moved = true;
     if (d.moved) {
-      setPan({ x: d.panX + dx, y: d.panY + dy });
+      applyTransform({ x: d.panStartX + dx, y: d.panStartY + dy }, zoomRef.current);
     }
   };
 
@@ -108,12 +158,12 @@ export function MapContainer({ project, onTerrenoClick, selectedTerrenoId }: Map
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const pt = getSvgPoint(e.clientX, e.clientY);
+    const currentZoom = zoomRef.current;
     const factor = e.deltaY > 0 ? 0.9 : 1.1;
-    const nextZoom = Math.min(20, Math.max(0.1, zoom * factor));
-    const wx = (pt.x - pan.x) / zoom;
-    const wy = (pt.y - pan.y) / zoom;
-    setPan({ x: pt.x - wx * nextZoom, y: pt.y - wy * nextZoom });
-    setZoom(nextZoom);
+    const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, currentZoom * factor));
+    const wx = (pt.x - panRef.current.x) / currentZoom;
+    const wy = (pt.y - panRef.current.y) / currentZoom;
+    applyTransform({ x: pt.x - wx * nextZoom, y: pt.y - wy * nextZoom }, nextZoom);
   };
 
   const getTouchDist = (touches: React.TouchList) => {
@@ -133,34 +183,46 @@ export function MapContainer({ project, onTerrenoClick, selectedTerrenoId }: Map
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 1) {
-      const pt = getSvgPoint(e.touches[0].clientX, e.touches[0].clientY);
-      dragRef.current = { startX: pt.x, startY: pt.y, panX: pan.x, panY: pan.y, moved: false };
+      startDrag(e.touches[0].clientX, e.touches[0].clientY);
+      pinchRef.current = null;
     } else if (e.touches.length === 2) {
       dragRef.current = null;
-      pinchRef.current = { dist: getTouchDist(e.touches), zoom: zoom };
+      const mid = getTouchMid(e.touches);
+      const midPt = getSvgPoint(mid.x, mid.y);
+      pinchRef.current = {
+        distStart: Math.max(getTouchDist(e.touches), PINCH_MIN_DIST),
+        zoomStart: zoomRef.current,
+        panStartX: panRef.current.x,
+        panStartY: panRef.current.y,
+        midStartX: midPt.x,
+        midStartY: midPt.y,
+      };
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    e.preventDefault();
     if (e.touches.length === 1 && dragRef.current) {
       const pt = getSvgPoint(e.touches[0].clientX, e.touches[0].clientY);
       const d = dragRef.current;
       const dx = pt.x - d.startX;
       const dy = pt.y - d.startY;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) d.moved = true;
-      if (d.moved) setPan({ x: d.panX + dx, y: d.panY + dy });
+      if (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD) d.moved = true;
+      if (d.moved) {
+        applyTransform({ x: d.panStartX + dx, y: d.panStartY + dy }, zoomRef.current);
+      }
     } else if (e.touches.length === 2 && pinchRef.current) {
+      const p = pinchRef.current;
       const mid = getTouchMid(e.touches);
-      const dist = getTouchDist(e.touches);
-      const factor = dist / pinchRef.current.dist;
-      const base = pinchRef.current.zoom;
-      const nextZoom = Math.min(20, Math.max(0.1, base * factor));
-      const svgMid = getSvgPoint(mid.x, mid.y);
-      const wx = (svgMid.x - pan.x) / base;
-      const wy = (svgMid.y - pan.y) / base;
-      setPan({ x: svgMid.x - wx * nextZoom, y: svgMid.y - wy * nextZoom });
-      setZoom(nextZoom);
+      const midPt = getSvgPoint(mid.x, mid.y);
+      const dist = Math.max(getTouchDist(e.touches), PINCH_MIN_DIST);
+      const factor = dist / p.distStart;
+      const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, p.zoomStart * factor));
+      const anchorX = (p.midStartX - p.panStartX) / p.zoomStart;
+      const anchorY = (p.midStartY - p.panStartY) / p.zoomStart;
+      applyTransform(
+        { x: midPt.x - anchorX * nextZoom, y: midPt.y - anchorY * nextZoom },
+        nextZoom
+      );
     }
   };
 
@@ -177,6 +239,17 @@ export function MapContainer({ project, onTerrenoClick, selectedTerrenoId }: Map
       }
       dragRef.current = null;
       pinchRef.current = null;
+    } else if (e.touches.length === 1) {
+      pinchRef.current = null;
+      const t = e.touches[0];
+      const pt = getSvgPoint(t.clientX, t.clientY);
+      dragRef.current = {
+        startX: pt.x,
+        startY: pt.y,
+        panStartX: panRef.current.x,
+        panStartY: panRef.current.y,
+        moved: true,
+      };
     }
   };
 
@@ -187,6 +260,7 @@ export function MapContainer({ project, onTerrenoClick, selectedTerrenoId }: Map
         viewBox={`0 0 ${SVG_W} ${SVG_H}`}
         className="h-full w-full select-none"
         preserveAspectRatio="xMidYMid meet"
+        style={{ touchAction: 'none' }}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
@@ -215,6 +289,7 @@ export function MapContainer({ project, onTerrenoClick, selectedTerrenoId }: Map
                 onClick={() => onTerrenoClick(t.id_terreno)}
                 className="cursor-pointer"
               >
+                <title>{t.id_terreno}</title>
                 <polygon
                   points={pts}
                   fill={style.fill}
@@ -248,4 +323,4 @@ export function MapContainer({ project, onTerrenoClick, selectedTerrenoId }: Map
       </svg>
     </div>
   );
-}
+});

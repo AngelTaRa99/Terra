@@ -32,6 +32,7 @@ export function ContactForm({ contactEmail = '' }: ContactFormProps) {
         type="text"
         name="nombre"
         placeholder="Tu nombre"
+        aria-label="Tu nombre"
         className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none"
         style={{ borderColor: 'var(--color-primary)', borderWidth: 1 }}
         required
@@ -40,6 +41,7 @@ export function ContactForm({ contactEmail = '' }: ContactFormProps) {
         type="email"
         name="email"
         placeholder="Tu correo electrónico"
+        aria-label="Tu correo electrónico"
         className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none"
         style={{ borderColor: 'var(--color-primary)', borderWidth: 1 }}
         required
@@ -47,6 +49,7 @@ export function ContactForm({ contactEmail = '' }: ContactFormProps) {
       <textarea
         name="mensaje"
         placeholder="Mensaje (opcional)"
+        aria-label="Mensaje (opcional)"
         rows={3}
         className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none"
         style={{ borderColor: 'var(--color-primary)', borderWidth: 1 }}

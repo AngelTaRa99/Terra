@@ -1,92 +1,102 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { Proyecto, Terreno, TerrenoEstado } from '@/types';
-import { getSortedProjects, MOCK_PROYECTOS } from '@/lib/mockData';
+import { Proyecto, TerrenoEstado } from '@/types';
+import { MOCK_PROYECTOS } from '@/lib/mockData';
 import { fetchKmlAsProyecto } from '@/lib/kmlParser';
+import { loadEstados, saveEstados, estadoKey, loadVisitas, saveVisitas } from '@/lib/estadosStore';
 
-async function fetchEstadosFromDb(): Promise<Map<string, TerrenoEstado>> {
+const VISITA_TIMEOUT_MS =
+  Math.max(0, Number(process.env.NEXT_PUBLIC_VISITA_TIMEOUT_MIN ?? 30)) * 60_000;
+
+async function fetchServerEstados(): Promise<Record<string, TerrenoEstado>> {
   try {
     const res = await fetch('/api/terrenos');
-    if (!res.ok) return new Map();
+    if (!res.ok) return {};
     const proyectos: Proyecto[] = await res.json();
-    const map = new Map<string, TerrenoEstado>();
+    const map: Record<string, TerrenoEstado> = {};
     for (const p of proyectos) {
       for (const t of p.terrenos) {
-        map.set(t.id_terreno, t.estado);
+        map[estadoKey(p.id, t.id_terreno)] = t.estado;
       }
     }
     return map;
   } catch {
-    return new Map();
+    return {};
   }
 }
 
 async function patchEstado(id_terreno: string, proyecto_id: string, estado: TerrenoEstado) {
-  await fetch('/api/terrenos', {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id_terreno, proyecto_id, estado }),
-  });
+  try {
+    await fetch('/api/terrenos', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id_terreno, proyecto_id, estado }),
+    });
+  } catch {
+    // El caché local mantiene la UI consistente aunque el servidor no responda.
+  }
 }
 
-const VISITA_TIMEOUT_MS = 6_000;
-
 export function useProjects() {
-  const [projects, setProjects] = useState<Proyecto[]>(() => getSortedProjects());
+  const [projects, setProjects] = useState<Proyecto[]>(() =>
+    [...MOCK_PROYECTOS].sort((a, b) => a.nombre.localeCompare(b.nombre))
+  );
   const [kmlProject, setKmlProject] = useState<Proyecto | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     MOCK_PROYECTOS[0]?.id ?? ''
   );
   const [selectedTerrenoId, setSelectedTerrenoId] = useState<string | null>(null);
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
 
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const [visitaEndTimes, setVisitaEndTimes] = useState<Record<string, number>>({});
-  const [, setTick] = useState(0);
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
-    const iv = setInterval(() => setTick((t) => t + 1), 1_000);
+    if (Object.keys(visitaEndTimes).length === 0) return;
+    const iv = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(iv);
-  }, []);
+  }, [visitaEndTimes]);
 
   useEffect(() => {
-    fetchEstadosFromDb().then((estados) => {
-      if (estados.size === 0) return;
+    let cancelled = false;
+    const local = loadEstados();
+    void fetchServerEstados().then((serverEstados) => {
+      if (cancelled) return;
+      const merged = { ...local, ...serverEstados };
+      saveEstados(merged);
+      if (Object.keys(merged).length === 0) return;
       setProjects((prev) =>
         prev.map((p) => ({
           ...p,
-          terrenos: p.terrenos.map((t) => ({
-            ...t,
-            estado: estados.get(t.id_terreno) ?? t.estado,
-          })),
+          terrenos: p.terrenos.map((t) => {
+            const estado = merged[estadoKey(p.id, t.id_terreno)];
+            return estado ? { ...t, estado } : t;
+          }),
         }))
       );
     });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    setKmlProject(null);
-    const p = projects.find((pr) => pr.id === selectedProjectId);
-    if (p) {
-      fetchKmlAsProyecto(p.archivo_kmz_url.replace(/\.kmz$/, '.kml'), p.id)
-        .then((result) => {
-          if (!result) return;
-          const estados = projects
-            .find((pr) => pr.id === selectedProjectId)
-            ?.terrenos.reduce((acc, t) => {
-              acc[t.id_terreno] = t.estado;
-              return acc;
-            }, {} as Record<string, TerrenoEstado>);
-          if (estados) {
-            result.terrenos = result.terrenos.map((t) => ({
-              ...t,
-              estado: estados[t.id_terreno] ?? t.estado,
-            }));
-          }
-          setKmlProject(result);
-        });
-    }
+    let cancelled = false;
+    const p = MOCK_PROYECTOS.find((pr) => pr.id === selectedProjectId);
+    if (!p) return;
+    fetchKmlAsProyecto(p.archivo_kmz_url, p.id).then((result) => {
+      if (cancelled || !result) return;
+      const cached = loadEstados();
+      result.terrenos = result.terrenos.map((t) => {
+        const estado = cached[estadoKey(p.id, t.id_terreno)];
+        return estado ? { ...t, estado } : t;
+      });
+      setKmlProject(result);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedProjectId]);
 
   const clearVisitaTimer = useCallback((id_terreno: string) => {
@@ -102,24 +112,17 @@ export function useProjects() {
     });
   }, []);
 
-  const updateTerrenoEstado = useCallback((id_terreno: string, estado: TerrenoEstado) => {
-    const p = projects.find((pr) => pr.id === selectedProjectId);
-    if (!p) return;
-
-    clearVisitaTimer(id_terreno);
-
-    patchEstado(id_terreno, p.id, estado);
-
-    setKmlProject((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        terrenos: prev.terrenos.map((t) =>
-          t.id_terreno === id_terreno ? { ...t, estado } : t
-        ),
-      };
-    });
-
+  const applyLocalEstado = useCallback((id_terreno: string, estado: TerrenoEstado) => {
+    setKmlProject((prev) =>
+      prev
+        ? {
+            ...prev,
+            terrenos: prev.terrenos.map((t) =>
+              t.id_terreno === id_terreno ? { ...t, estado } : t
+            ),
+          }
+        : prev
+    );
     setProjects((prev) =>
       prev.map((pr) =>
         pr.id === selectedProjectId
@@ -132,64 +135,113 @@ export function useProjects() {
           : pr
       )
     );
+  }, [selectedProjectId]);
 
-    if (estado === 'en_visita') {
-      const endAt = Date.now() + VISITA_TIMEOUT_MS;
-      setVisitaEndTimes((prev) => ({ ...prev, [id_terreno]: endAt }));
-      const timer = setTimeout(() => {
-        patchEstado(id_terreno, p.id, 'libre');
+  const releaseVisita = useCallback(
+    (proyectoId: string, id_terreno: string) => {
+      clearVisitaTimer(id_terreno);
 
-        setKmlProject((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            terrenos: prev.terrenos.map((t) =>
-              t.id_terreno === id_terreno ? { ...t, estado: 'libre' as TerrenoEstado } : t
-            ),
-          };
-        });
+      const key = estadoKey(proyectoId, id_terreno);
+      const estados = loadEstados();
+      estados[key] = 'libre';
+      saveEstados(estados);
+      patchEstado(id_terreno, proyectoId, 'libre');
+      applyLocalEstado(id_terreno, 'libre');
 
-        setProjects((prev) =>
-          prev.map((pr) =>
-            pr.id === selectedProjectId
-              ? {
-                  ...pr,
-                  terrenos: pr.terrenos.map((t) =>
-                    t.id_terreno === id_terreno ? { ...t, estado: 'libre' as TerrenoEstado } : t
-                  ),
-                }
-              : pr
-          )
+      const visitas = loadVisitas();
+      delete visitas[key];
+      saveVisitas(visitas);
+    },
+    [clearVisitaTimer, applyLocalEstado]
+  );
+
+  const updateTerrenoEstado = useCallback(
+    (id_terreno: string, estado: TerrenoEstado) => {
+      const p = MOCK_PROYECTOS.find((pr) => pr.id === selectedProjectId);
+      if (!p) return;
+
+      clearVisitaTimer(id_terreno);
+
+      const key = estadoKey(p.id, id_terreno);
+      const visitas = loadVisitas();
+      delete visitas[key];
+      saveVisitas(visitas);
+
+      const map = loadEstados();
+      map[key] = estado;
+      saveEstados(map);
+      patchEstado(id_terreno, p.id, estado);
+
+      applyLocalEstado(id_terreno, estado);
+
+      if (estado === 'en_visita' && VISITA_TIMEOUT_MS > 0) {
+        const endAt = Date.now() + VISITA_TIMEOUT_MS;
+        visitas[key] = endAt;
+        saveVisitas(visitas);
+        setVisitaEndTimes((prev) => ({ ...prev, [id_terreno]: endAt }));
+        const timer = setTimeout(
+          () => releaseVisita(p.id, id_terreno),
+          VISITA_TIMEOUT_MS
         );
-
-        timersRef.current.delete(id_terreno);
-        setVisitaEndTimes((prev) => {
-          const next = { ...prev };
-          delete next[id_terreno];
-          return next;
-        });
-      }, VISITA_TIMEOUT_MS);
-      timersRef.current.set(id_terreno, timer);
-    }
-  }, [projects, selectedProjectId, clearVisitaTimer]);
+        timersRef.current.set(id_terreno, timer);
+      }
+    },
+    [selectedProjectId, clearVisitaTimer, applyLocalEstado, releaseVisita]
+  );
 
   useEffect(() => {
+    const nowTs = Date.now();
+    const visitas = loadVisitas();
+    const pending: { proyectoId: string; idTerreno: string; endAt: number }[] = [];
+    for (const [key, endAt] of Object.entries(visitas)) {
+      const [proyectoId, idTerreno] = key.split(':');
+      if (!proyectoId || !idTerreno) continue;
+      pending.push({ proyectoId, idTerreno, endAt });
+    }
+    if (pending.length === 0) return;
+
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const bootstrap = setTimeout(() => {
+      setNow(nowTs);
+      for (const v of pending) {
+        if (v.endAt <= nowTs) {
+          releaseVisita(v.proyectoId, v.idTerreno);
+        } else {
+          setVisitaEndTimes((prev) => ({ ...prev, [v.idTerreno]: v.endAt }));
+          const t = setTimeout(() => releaseVisita(v.proyectoId, v.idTerreno), v.endAt - nowTs);
+          timers.push(t);
+          timersRef.current.set(v.idTerreno, t);
+        }
+      }
+    }, 0);
+
     return () => {
-      timersRef.current.forEach((timer) => clearTimeout(timer));
-      timersRef.current.clear();
+      clearTimeout(bootstrap);
+      timers.forEach((t) => clearTimeout(t));
+    };
+  }, [releaseVisita]);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
     };
   }, []);
 
+  const kmlForSelection = useMemo(
+    () => (kmlProject && kmlProject.id === selectedProjectId ? kmlProject : null),
+    [kmlProject, selectedProjectId]
+  );
+
   const currentProject = useMemo(
-    () => kmlProject ?? projects.find((p) => p.id === selectedProjectId) ?? null,
-    [kmlProject, projects, selectedProjectId]
+    () => kmlForSelection ?? projects.find((p) => p.id === selectedProjectId) ?? null,
+    [kmlForSelection, projects, selectedProjectId]
   );
 
   const selectedTerreno = useMemo(
     () =>
-      currentProject?.terrenos.find(
-        (t) => t.id_terreno === selectedTerrenoId
-      ) ?? null,
+      currentProject?.terrenos.find((t) => t.id_terreno === selectedTerrenoId) ?? null,
     [currentProject, selectedTerrenoId]
   );
 
@@ -199,10 +251,9 @@ export function useProjects() {
     selectedProjectId,
     selectedTerreno,
     selectedTerrenoId,
-    isLoggedIn,
+    now,
     setSelectedProjectId,
     setSelectedTerrenoId,
-    setIsLoggedIn,
     updateTerrenoEstado,
     visitaEndTimes,
   };
