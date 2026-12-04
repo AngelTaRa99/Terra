@@ -7,7 +7,7 @@ export interface AuthUser {
   nombre: string;
   email: string;
   tenantId: string;
-  rol: 'vendedor';
+  rol: 'admin' | 'vendedor';
 }
 
 export function useAuth() {
@@ -18,7 +18,7 @@ export function useAuth() {
     fetch('/api/auth/me')
       .then((res) => (res.ok ? res.json() : null))
       .then((data: AuthUser | null) => {
-        if (data?.rol === 'vendedor') setUser(data);
+        if (data?.rol === 'vendedor' || data?.rol === 'admin') setUser(data);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -32,19 +32,15 @@ export function useAuth() {
     });
     if (!res.ok) return false;
     const data: AuthUser = await res.json();
-    if (data?.rol === 'vendedor') setUser(data);
+    if (data?.rol === 'vendedor' || data?.rol === 'admin') setUser(data);
     return true;
   }, []);
 
-  const loginDemo = useCallback(async (tenantId: string): Promise<boolean> => {
-    const res = await fetch('/api/auth/demo', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tenantId }),
-    });
+  const loginDemo = useCallback(async (): Promise<boolean> => {
+    const res = await fetch('/api/auth/demo', { method: 'POST' });
     if (!res.ok) return false;
     const data: AuthUser = await res.json();
-    if (data?.rol === 'vendedor') setUser(data);
+    if (data?.rol === 'vendedor' || data?.rol === 'admin') setUser(data);
     return true;
   }, []);
 

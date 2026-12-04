@@ -25,18 +25,8 @@ export interface Terreno {
 
 export interface Proyecto {
   id: string;
+  slug: string;
   nombre: string;
-  archivo_kmz_url: string;
   coordenadas_centro: Coordenada;
   terrenos: Terreno[];
-}
-
-export type Rol = 'vendedor' | 'visitante';
-
-export interface Usuario {
-  id: string;
-  nombre: string;
-  email: string;
-  password_hash: string;
-  rol: Rol;
 }

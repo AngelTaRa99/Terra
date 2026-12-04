@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { readFileSync } from 'fs';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
@@ -67,7 +66,7 @@ describe('parseKmlText', () => {
   });
 
   it.each(['altavista', 'bosques', 'campestre'])('procesa el KML de ejemplo %s', (name) => {
-    const xml = readFileSync(path.join(__dirname, '../../public', `${name}.kml`), 'utf-8');
+    const xml = readFileSync(path.join(__dirname, '../../supabase/seed/kml', `${name}.kml`), 'utf-8');
     const terrenos = parseKmlText(xml);
     expect(terrenos.length).toBeGreaterThan(0);
     for (const t of terrenos) {

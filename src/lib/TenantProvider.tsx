@@ -1,39 +1,44 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { TenantConfig, getTenant, TENANTS, TENANT_DEFAULT_ID } from '@/config/tenant';
+import { createContext, useCallback, useContext, useMemo } from 'react';
+import { Tenant, TenantOption } from '@/types/tenant';
+import { DEMO_TENANT_COOKIE } from '@/lib/tenant/host';
 
 interface TenantContextValue {
-  tenant: TenantConfig;
-  tenants: TenantConfig[];
-  tenantId: string;
-  setTenantId: (id: string) => void;
+  tenant: Tenant;
+  /** Solo trae datos en modo demo (selector de marca). */
+  tenantOptions: TenantOption[];
+  switchTenant: (id: string) => Promise<void>;
 }
 
 const TenantContext = createContext<TenantContextValue | null>(null);
 
-function defaultTenantId(): string {
-  const fromEnv = process.env.NEXT_PUBLIC_TENANT_ID;
-  return fromEnv && TENANTS[fromEnv] ? fromEnv : TENANT_DEFAULT_ID;
-}
-
-export function TenantProvider({ children }: { children: React.ReactNode }) {
-  const [tenantId, setTenantId] = useState<string>(defaultTenantId);
-  const tenant = useMemo(() => getTenant(tenantId), [tenantId]);
-  const tenants = useMemo(() => Object.values(TENANTS), []);
-
-  useEffect(() => {
-    const t = tenant.theme;
-    const root = document.documentElement;
-    root.style.setProperty('--color-primary', t.primary);
-    root.style.setProperty('--color-secondary', t.secondary);
-    root.style.setProperty('--color-accent', t.accent);
-    root.style.setProperty('--color-map-bg', t.mapBackground);
-  }, [tenant]);
+/**
+ * El tenant lo resuelve el servidor por dominio; aquí solo se expone a los
+ * componentes cliente. Los colores ya vienen inyectados en <html> por el layout.
+ */
+export function TenantProvider({
+  tenant,
+  tenantOptions,
+  children,
+}: {
+  tenant: Tenant;
+  tenantOptions: TenantOption[];
+  children: React.ReactNode;
+}) {
+  // Cambiar de marca cierra la sesión (es de otro tenant) y recarga con el
+  // inventario de la nueva marca.
+  const switchTenant = useCallback(async (id: string) => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {}
+    document.cookie = `${DEMO_TENANT_COOKIE}=${encodeURIComponent(id)}; path=/; max-age=2592000; samesite=lax`;
+    window.location.reload();
+  }, []);
 
   const value = useMemo(
-    () => ({ tenant, tenants, tenantId, setTenantId }),
-    [tenant, tenants, tenantId]
+    () => ({ tenant, tenantOptions, switchTenant }),
+    [tenant, tenantOptions, switchTenant]
   );
 
   return <TenantContext.Provider value={value}>{children}</TenantContext.Provider>;

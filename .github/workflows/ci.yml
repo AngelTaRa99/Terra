@@ -16,8 +16,20 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: terra
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       NEXT_TELEMETRY_DISABLED: 1
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/terra
+      NEXT_PUBLIC_DEMO: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,7 +41,9 @@ jobs:
         run: npm run lint
       - name: Typecheck
         run: npm run typecheck
-      - name: Tests
+      - name: Migraciones y seed
+        run: npm run db:setup
+      - name: Tests (unitarias e integración)
         run: npm test
       - name: Build
         run: npm run build
