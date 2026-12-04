@@ -1,4 +1,5 @@
-import { Proyecto, Terreno, TerrenoEstado } from '@/types';
+import { Coordenada, Proyecto, Terreno, TerrenoEstado } from '@/types';
+import { ringMetrics } from '@/lib/geo';
 import JSZip from 'jszip';
 
 function parseEstado(desc: string): TerrenoEstado {
@@ -8,48 +9,20 @@ function parseEstado(desc: string): TerrenoEstado {
   return 'libre';
 }
 
-function parseArea(desc: string): number {
-  const m = desc.match(/([\d,.]+)\s*m/i);
-  return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
-}
-
 function parsePrice(desc: string): number {
-  const m = desc.match(/\$([\d,.]+)\//);
+  const m = desc.match(/\$\s*([\d,.]+)\s*\//);
   return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
 }
 
-function coordStringToLatLng(coordStr: string): { lat: number; lng: number }[] {
-  return coordStr.trim().split(/\s+/).map((pair) => {
-    const parts = pair.split(',');
-    const lng = parseFloat(parts[0]);
-    const lat = parseFloat(parts[1]);
-    return { lat, lng };
-  });
-}
-
-const DEG_TO_M = 111320;
-
-function distMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
-  const dlat = (a.lat - b.lat) * DEG_TO_M;
-  const dlng = (a.lng - b.lng) * DEG_TO_M * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
-  return Math.sqrt(dlat * dlat + dlng * dlng);
-}
-
-function computePerimeter(coords: { lat: number; lng: number }[]): number {
-  let perim = 0;
-  for (let i = 0; i < coords.length; i++) {
-    perim += distMeters(coords[i], coords[(i + 1) % coords.length]);
-  }
-  return Math.round(perim * 10) / 10;
-}
-
-function computeSideLengths(coords: { lat: number; lng: number }[]): number[] {
-  const sides: number[] = [];
-  for (let i = 1; i < coords.length; i++) {
-    sides.push(Math.round(distMeters(coords[i], coords[i - 1]) * 10) / 10);
-  }
-  sides.push(Math.round(distMeters(coords[0], coords[coords.length - 1]) * 10) / 10);
-  return sides;
+function coordStringToLatLng(coordStr: string): Coordenada[] {
+  return coordStr
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((tuple) => {
+      const [lng, lat] = tuple.split(',').map(Number);
+      return { lat, lng };
+    });
 }
 
 function getTagText(el: Element, tagName: string): string {
@@ -62,26 +35,34 @@ function getFirstTag(el: Element, tagName: string): Element | null {
   return ns.length > 0 ? ns[0] : null;
 }
 
-function parseKmlText(xml: string): Terreno[] {
+/** Anillo exterior del polígono; si no hay outerBoundaryIs usa el primer <coordinates>. */
+function getOuterCoordinates(pm: Element): string | null {
+  const outer = getFirstTag(pm, 'outerBoundaryIs') ?? pm;
+  return getFirstTag(outer, 'coordinates')?.textContent ?? null;
+}
+
+/**
+ * Convierte un KML en terrenos. Área, perímetro y lados salen de la geometría;
+ * de la descripción solo se toman estado y precio por m² (opcionales).
+ */
+export function parseKmlText(xml: string): Terreno[] {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xml, 'text/xml');
   const placemarks = Array.from(doc.getElementsByTagNameNS('*', 'Placemark'));
   const terrenos: Terreno[] = [];
 
   for (const pm of placemarks) {
-    const id_terreno = getTagText(pm, 'name');
+    const id_terreno = getTagText(pm, 'name').trim();
     const desc = getTagText(pm, 'description');
-    const coordsNode = getFirstTag(pm, 'coordinates');
-    if (!coordsNode?.textContent) continue;
-    const ubicacion = coordStringToLatLng(coordsNode.textContent);
+    const coordText = getOuterCoordinates(pm);
+    if (!id_terreno || !coordText) continue;
+    const metrics = ringMetrics(coordStringToLatLng(coordText));
+    if (metrics.ubicacion.length < 3) continue;
 
     terrenos.push({
       id_terreno,
       proyecto_id: '',
-      area_m2: parseArea(desc),
-      perimetro: computePerimeter(ubicacion),
-      medidas_lados: computeSideLengths(ubicacion),
-      ubicacion,
+      ...metrics,
       precio_metro_cuadrado: parsePrice(desc),
       estado: parseEstado(desc),
     });
