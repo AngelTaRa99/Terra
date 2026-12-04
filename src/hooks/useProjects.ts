@@ -99,22 +99,27 @@ export function useProjects() {
     };
   }, [selectedProjectId]);
 
-  const clearVisitaTimer = useCallback((id_terreno: string) => {
-    const existing = timersRef.current.get(id_terreno);
+  // Timers y cuentas regresivas se indexan por proyecto:terreno; las claves de
+  // terreno (p. ej. "L-01") pueden repetirse entre fraccionamientos.
+  const clearVisitaTimer = useCallback((proyectoId: string, id_terreno: string) => {
+    const key = estadoKey(proyectoId, id_terreno);
+    const existing = timersRef.current.get(key);
     if (existing) {
       clearTimeout(existing);
-      timersRef.current.delete(id_terreno);
+      timersRef.current.delete(key);
     }
     setVisitaEndTimes((prev) => {
+      if (!(key in prev)) return prev;
       const next = { ...prev };
-      delete next[id_terreno];
+      delete next[key];
       return next;
     });
   }, []);
 
-  const applyLocalEstado = useCallback((id_terreno: string, estado: TerrenoEstado) => {
+  const applyLocalEstado = useCallback(
+    (proyectoId: string, id_terreno: string, estado: TerrenoEstado) => {
     setKmlProject((prev) =>
-      prev
+      prev && prev.id === proyectoId
         ? {
             ...prev,
             terrenos: prev.terrenos.map((t) =>
@@ -125,7 +130,7 @@ export function useProjects() {
     );
     setProjects((prev) =>
       prev.map((pr) =>
-        pr.id === selectedProjectId
+        pr.id === proyectoId
           ? {
               ...pr,
               terrenos: pr.terrenos.map((t) =>
@@ -135,18 +140,20 @@ export function useProjects() {
           : pr
       )
     );
-  }, [selectedProjectId]);
+    },
+    []
+  );
 
   const releaseVisita = useCallback(
     (proyectoId: string, id_terreno: string) => {
-      clearVisitaTimer(id_terreno);
+      clearVisitaTimer(proyectoId, id_terreno);
 
       const key = estadoKey(proyectoId, id_terreno);
       const estados = loadEstados();
       estados[key] = 'libre';
       saveEstados(estados);
       patchEstado(id_terreno, proyectoId, 'libre');
-      applyLocalEstado(id_terreno, 'libre');
+      applyLocalEstado(proyectoId, id_terreno, 'libre');
 
       const visitas = loadVisitas();
       delete visitas[key];
@@ -160,7 +167,7 @@ export function useProjects() {
       const p = MOCK_PROYECTOS.find((pr) => pr.id === selectedProjectId);
       if (!p) return;
 
-      clearVisitaTimer(id_terreno);
+      clearVisitaTimer(p.id, id_terreno);
 
       const key = estadoKey(p.id, id_terreno);
       const visitas = loadVisitas();
@@ -172,18 +179,18 @@ export function useProjects() {
       saveEstados(map);
       patchEstado(id_terreno, p.id, estado);
 
-      applyLocalEstado(id_terreno, estado);
+      applyLocalEstado(p.id, id_terreno, estado);
 
       if (estado === 'en_visita' && VISITA_TIMEOUT_MS > 0) {
         const endAt = Date.now() + VISITA_TIMEOUT_MS;
         visitas[key] = endAt;
         saveVisitas(visitas);
-        setVisitaEndTimes((prev) => ({ ...prev, [id_terreno]: endAt }));
+        setVisitaEndTimes((prev) => ({ ...prev, [key]: endAt }));
         const timer = setTimeout(
           () => releaseVisita(p.id, id_terreno),
           VISITA_TIMEOUT_MS
         );
-        timersRef.current.set(id_terreno, timer);
+        timersRef.current.set(key, timer);
       }
     },
     [selectedProjectId, clearVisitaTimer, applyLocalEstado, releaseVisita]
@@ -207,10 +214,11 @@ export function useProjects() {
         if (v.endAt <= nowTs) {
           releaseVisita(v.proyectoId, v.idTerreno);
         } else {
-          setVisitaEndTimes((prev) => ({ ...prev, [v.idTerreno]: v.endAt }));
+          const key = estadoKey(v.proyectoId, v.idTerreno);
+          setVisitaEndTimes((prev) => ({ ...prev, [key]: v.endAt }));
           const t = setTimeout(() => releaseVisita(v.proyectoId, v.idTerreno), v.endAt - nowTs);
           timers.push(t);
-          timersRef.current.set(v.idTerreno, t);
+          timersRef.current.set(key, t);
         }
       }
     }, 0);

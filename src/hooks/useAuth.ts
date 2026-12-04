@@ -36,6 +36,18 @@ export function useAuth() {
     return true;
   }, []);
 
+  const loginDemo = useCallback(async (tenantId: string): Promise<boolean> => {
+    const res = await fetch('/api/auth/demo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenantId }),
+    });
+    if (!res.ok) return false;
+    const data: AuthUser = await res.json();
+    if (data?.rol === 'vendedor') setUser(data);
+    return true;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
@@ -43,5 +55,5 @@ export function useAuth() {
     setUser(null);
   }, []);
 
-  return { user, loading, login, logout };
+  return { user, loading, login, loginDemo, logout };
 }

@@ -5,12 +5,12 @@ A multi-tenant, white-label SaaS platform for real estate agencies to manage lot
 ## Features
 
 - **Interactive GIS Map** — SVG-based map with drag, pan, pinch-to-zoom, and mouse-wheel zoom. Polygons are color-coded by status (available, under visit, reserved, sold).
-- **KMZ/KML Parsing** — Upload or reference KMZ files; the platform unzips KMZ archives, parses the embedded KML placemarks, and renders polygons with extracted metadata (area, perimeter, price).
-- **White-Label Tenant System** — Centralized `tenant.ts` configuration file. Each agency gets its own color theme, logo, favicon, contact email, and default map coordinates. No hardcoded brand assets.
+- **KMZ/KML Parsing** — Reference KMZ/KML files in `/public`; the parser unzips KMZ archives, reads the placemarks and computes area, perimeter and side lengths from the polygon geometry (closing point removed). Status and price per m² are read from the description when present. Uploading KMZ from an admin panel is planned (Sprint 4).
+- **White-Label Tenant System** — Centralized `tenant.ts` configuration file. Each agency gets its own color theme, logo, favicon, contact email, and default map coordinates.
 - **Dynamic Theming** — Tailwind CSS color tokens (`primary`, `secondary`, `accent`, `map-bg`) are bound to CSS custom properties and injected at runtime via `TenantProvider`. Changing a tenant instantly updates the entire UI.
 - **Role-Based Access** — Real session-based auth (signed HTTP-only cookie). Authenticated agents see a state selector to update lot status. Visitors see a lead capture form that sends inquiries to the agency's configured email.
-- **Persistent Status** — Lot status is persisted to SQLite (server-side) and mirrored to a local cache, so the demo stays consistent even over read-only/serverless filesystems (e.g. Vercel).
-- **Configurable Visit Timer** — `en_visita` lots auto-release back to `libre` after a configurable timeout (default 30 min, editable via env).
+- **Persistent Status** — Lot status is persisted to a local SQLite file and mirrored to a browser cache. This is not suitable for serverless hosting yet; the move to Postgres (Supabase) is planned for Sprint 1.
+- **Configurable Visit Timer** — `en_visita` lots auto-release back to `libre` after a configurable timeout (default 30 min, editable via env). For now the timer runs in the seller's browser; server-side expiry is planned for Sprint 2.
 - **Multi-Project Support** — Dropdown menu to switch between projects (subdivisions), each with its own KMZ data and geographic bounds.
 
 ## Tech Stack
@@ -69,8 +69,6 @@ Edit `src/config/tenant.ts` and add an entry:
   domain: 'new.terra-saas.com',
   assets: {
     logoUrl: '/logos/new-logo.svg',
-    favicon: '/logos/new-favicon.ico',
-    heroImage: '/heroes/new-hero.jpg',
   },
   theme: {
     primary: '#your-hex',
@@ -96,16 +94,27 @@ npm install
 npm run dev
 ```
 
+Checks (the same ones CI runs on every PR):
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
 The development server starts at `http://localhost:3000`. The default tenant is `inmobiliaria-alpha`. To switch tenants in development, update `NEXT_PUBLIC_TENANT_ID` in `.env.local`.
 
 ### Demo credentials
 
-Click **Acceso vendedor** in the header, then **Modo demo** (or log in manually):
+With `NEXT_PUBLIC_DEMO=true` (see `.env.example`), click **Acceso vendedor** in the header, then **Modo demo**. The server signs you in as the demo seller of the current brand; no password is shipped to the browser.
 
-| Tenant                | Email                 | Password  |
-|-----------------------|-----------------------|-----------|
-| Inmobiliaria Alpha    | `vendedor@alpha.com`  | `demo1234`|
-| Beta Bienes Raíces    | `vendedor@beta.com`   | `demo1234`|
+| Tenant                | Email                 |
+|-----------------------|-----------------------|
+| Inmobiliaria Alpha    | `vendedor@alpha.com`  |
+| Beta Bienes Raíces    | `vendedor@beta.com`   |
+
+To log in with the form instead, set `DEMO_PASSWORD` before the database is first seeded. Demo users are only seeded in demo mode.
 
 You can also switch brands from the **Marca** dropdown in the header to see the white-label theming change live.
 
@@ -118,4 +127,5 @@ You can also switch brands from the **Marca** dropdown in the header to see the 
 | `NEXT_PUBLIC_VISITA_TIMEOUT_MIN` | Minutes before an `en_visita` lot auto-releases (`0` disables) |
 | `AUTH_SECRET`                    | Secret used to sign session cookies (long random value in prod) |
 | `AUTH_COOKIE_SECURE`             | Set `false` to test the production build over plain HTTP locally (default `true` in prod) |
-| `DEMO_PASSWORD`                  | Password assigned to seeded demo users (default `demo1234`) |
+| `NEXT_PUBLIC_DEMO`               | `true` enables the **Modo demo** button and seeds demo sellers (build-time) |
+| `DEMO_PASSWORD`                  | Optional password for the seeded demo sellers; random if empty |

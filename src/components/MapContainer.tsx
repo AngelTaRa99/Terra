@@ -1,20 +1,15 @@
 'use client';
 
-import { Proyecto, TerrenoEstado } from '@/types';
+import { Proyecto } from '@/types';
 import { useRef, useState, useCallback, memo } from 'react';
+import { centroid } from '@/lib/geo';
+import { ESTADO_MAP_STYLE, ESTADO_MARKER } from '@/lib/estadoStyles';
 
 interface MapContainerProps {
   project: Proyecto | null;
   onTerrenoClick: (id: string) => void;
   selectedTerrenoId: string | null;
 }
-
-const ESTADO_STYLE: Record<TerrenoEstado, { fill: string; stroke: string }> = {
-  libre: { fill: 'rgba(34, 197, 94, 0.3)', stroke: '#16a34a' },
-  en_visita: { fill: 'rgba(234, 179, 8, 0.3)', stroke: '#ca8a04' },
-  apartado: { fill: 'rgba(251, 146, 60, 0.3)', stroke: '#ea580c' },
-  vendido: { fill: 'rgba(34, 197, 94, 0.6)', stroke: '#15803d' },
-};
 
 const SVG_W = 800;
 const SVG_H = 600;
@@ -38,12 +33,6 @@ interface PinchState {
   panStartY: number;
   midStartX: number;
   midStartY: number;
-}
-
-function centerOf(coords: { lat: number; lng: number }[]) {
-  const latSum = coords.reduce((s, c) => s + c.lat, 0);
-  const lngSum = coords.reduce((s, c) => s + c.lng, 0);
-  return { lat: latSum / coords.length, lng: lngSum / coords.length };
 }
 
 function toPixel(
@@ -277,9 +266,9 @@ export const MapContainer = memo(function MapContainer({
               .map((c) => toPixel(c.lat, c.lng, center, baseScale))
               .map((p) => `${p.x},${p.y}`)
               .join(' ');
-            const centerPt = centerOf(t.ubicacion);
+            const centerPt = centroid(t.ubicacion);
             const pixelCenter = toPixel(centerPt.lat, centerPt.lng, center, baseScale);
-            const style = ESTADO_STYLE[t.estado];
+            const style = ESTADO_MAP_STYLE[t.estado];
             const isSelected = t.id_terreno === selectedTerrenoId;
 
             return (
@@ -297,12 +286,12 @@ export const MapContainer = memo(function MapContainer({
                   strokeWidth={isSelected ? 3 / zoom : 2 / zoom}
                   className="transition-all hover:opacity-80"
                 />
-                {(t.estado === 'vendido' || t.estado === 'apartado') && (
+                {ESTADO_MARKER[t.estado] && (
                   <circle
                     cx={pixelCenter.x}
                     cy={pixelCenter.y}
                     r={6 / zoom}
-                    fill={t.estado === 'vendido' ? '#16a34a' : '#ea580c'}
+                    fill={ESTADO_MARKER[t.estado]}
                     stroke="#fff"
                     strokeWidth={2 / zoom}
                   />

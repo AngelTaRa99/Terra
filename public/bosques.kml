@@ -8,8 +8,8 @@
       <LineStyle><color>FF22B514</color><width>2</width></LineStyle>
     </Style>
     <Style id="style-vendido">
-      <PolyStyle><color>4C22B514</color><outline>1</outline></PolyStyle>
-      <LineStyle><color>FF22B514</color><width>2</width></LineStyle>
+      <PolyStyle><color>738B7464</color><outline>1</outline></PolyStyle>
+      <LineStyle><color>FF695547</color><width>2</width></LineStyle>
     </Style>
     <Style id="style-apartado">
       <PolyStyle><color>4C3C92EA</color><outline>1</outline></PolyStyle>

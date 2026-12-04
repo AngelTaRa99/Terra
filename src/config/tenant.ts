@@ -4,8 +4,6 @@ export interface TenantConfig {
   domain: string;
   assets: {
     logoUrl: string;
-    favicon: string;
-    heroImage: string;
   };
   theme: {
     primary: string;
@@ -28,8 +26,6 @@ export const TENANTS: Record<string, TenantConfig> = {
     domain: 'alpha.terra-saas.com',
     assets: {
       logoUrl: '/logos/alpha-logo.svg',
-      favicon: '/logos/alpha-favicon.ico',
-      heroImage: '/heroes/alpha-hero.jpg',
     },
     theme: {
       primary: '#059669',
@@ -51,8 +47,6 @@ export const TENANTS: Record<string, TenantConfig> = {
     domain: 'beta.terra-saas.com',
     assets: {
       logoUrl: '/logos/beta-logo.svg',
-      favicon: '/logos/beta-favicon.ico',
-      heroImage: '/heroes/beta-hero.jpg',
     },
     theme: {
       primary: '#7c3aed',

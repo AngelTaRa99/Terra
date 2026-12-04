@@ -1,6 +1,7 @@
 import { Proyecto } from '@/types';
+import { ringMetrics } from '@/lib/geo';
 
-export const MOCK_PROYECTOS: Proyecto[] = [
+const RAW_PROYECTOS: Proyecto[] = [
   {
     id: 'proj-001',
     nombre: 'Altavista Residencial',
@@ -167,3 +168,9 @@ export const getProjectByName = (nombre: string): Proyecto | undefined =>
 
 export const getSortedProjects = (): Proyecto[] =>
   [...MOCK_PROYECTOS].sort((a, b) => a.nombre.localeCompare(b.nombre));
+
+/** Área, perímetro y lados se recalculan desde la geometría, igual que en el parser KML. */
+export const MOCK_PROYECTOS: Proyecto[] = RAW_PROYECTOS.map((p) => ({
+  ...p,
+  terrenos: p.terrenos.map((t) => ({ ...t, ...ringMetrics(t.ubicacion) })),
+}));

@@ -5,6 +5,7 @@ import { useState, FormEvent, memo } from 'react';
 import Image from 'next/image';
 import { useTenant } from '@/lib/TenantProvider';
 import { AuthUser } from '@/hooks/useAuth';
+import { isDemoMode } from '@/lib/demo';
 
 interface HeaderProps {
   projects: Proyecto[];
@@ -12,6 +13,7 @@ interface HeaderProps {
   onProjectChange: (id: string) => void;
   user: AuthUser | null;
   onLogin: (email: string, password: string) => Promise<boolean>;
+  onDemoLogin: (tenantId: string) => Promise<boolean>;
   onLogout: () => void;
 }
 
@@ -21,6 +23,7 @@ export const Header = memo(function Header({
   onProjectChange,
   user,
   onLogin,
+  onDemoLogin,
   onLogout,
 }: HeaderProps) {
   const [open, setOpen] = useState(false);
@@ -32,8 +35,7 @@ export const Header = memo(function Header({
   const current = projects.find((p) => p.id === selectedProjectId);
   const { tenant, tenants, tenantId, setTenantId } = useTenant();
 
-  const demoEmail =
-    tenantId === 'beta-bienes-raices' ? 'vendedor@beta.com' : 'vendedor@alpha.com';
+  const demoEnabled = isDemoMode();
 
   const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -53,7 +55,7 @@ export const Header = memo(function Header({
   const handleDemoLogin = async () => {
     setError('');
     setBusy(true);
-    const ok = await onLogin(demoEmail, 'demo1234');
+    const ok = await onDemoLogin(tenantId);
     setBusy(false);
     if (ok) setShowLogin(false);
     else setError('No se pudo iniciar el acceso demo');
@@ -197,16 +199,20 @@ export const Header = memo(function Header({
                   {busy ? 'Entrando…' : 'Entrar'}
                 </button>
               </form>
-              <button
-                onClick={handleDemoLogin}
-                disabled={busy}
-                className="mt-3 w-full rounded-lg border border-gray-300 px-4 py-2.5 text-xs font-medium text-gray-600 hover:border-gray-400 disabled:opacity-50"
-              >
-                Modo demo
-              </button>
-              <p className="mt-3 text-center text-xs text-gray-400">
-                Demo: {demoEmail} / demo1234
-              </p>
+              {demoEnabled && (
+                <>
+                  <button
+                    onClick={handleDemoLogin}
+                    disabled={busy}
+                    className="mt-3 w-full rounded-lg border border-gray-300 px-4 py-2.5 text-xs font-medium text-gray-600 hover:border-gray-400 disabled:opacity-50"
+                  >
+                    Modo demo
+                  </button>
+                  <p className="mt-3 text-center text-xs text-gray-400">
+                    Entra como vendedor de prueba de {tenant.companyName}
+                  </p>
+                </>
+              )}
             </div>
           </>
         )}

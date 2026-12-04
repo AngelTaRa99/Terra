@@ -16,11 +16,11 @@
 
     <Style id="style-vendido">
       <PolyStyle>
-        <color>4C22B514</color>
+        <color>738B7464</color>
         <outline>1</outline>
       </PolyStyle>
       <LineStyle>
-        <color>FF22B514</color>
+        <color>FF695547</color>
         <width>2</width>
       </LineStyle>
     </Style>
