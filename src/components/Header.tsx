@@ -13,7 +13,7 @@ interface HeaderProps {
   onProjectChange: (id: string) => void;
   user: AuthUser | null;
   onLogin: (email: string, password: string) => Promise<boolean>;
-  onDemoLogin: (tenantId: string) => Promise<boolean>;
+  onDemoLogin: () => Promise<boolean>;
   onLogout: () => void;
 }
 
@@ -33,7 +33,7 @@ export const Header = memo(function Header({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const current = projects.find((p) => p.id === selectedProjectId);
-  const { tenant, tenants, tenantId, setTenantId } = useTenant();
+  const { tenant, tenantOptions, switchTenant } = useTenant();
 
   const demoEnabled = isDemoMode();
 
@@ -55,7 +55,7 @@ export const Header = memo(function Header({
   const handleDemoLogin = async () => {
     setError('');
     setBusy(true);
-    const ok = await onDemoLogin(tenantId);
+    const ok = await onDemoLogin();
     setBusy(false);
     if (ok) setShowLogin(false);
     else setError('No se pudo iniciar el acceso demo');
@@ -64,16 +64,18 @@ export const Header = memo(function Header({
   return (
     <header className="sticky top-0 z-40 flex items-center gap-2 px-3 py-3 sm:gap-3 sm:px-6 sm:py-4" style={{ backgroundColor: 'var(--color-map-bg)' }}>
       <div className="flex items-center gap-3">
+        {tenant.logoUrl && (
         <Image
-          src={tenant.assets.logoUrl}
-          alt={tenant.companyName}
+          src={tenant.logoUrl}
+          alt={tenant.nombre}
           width={32}
           height={32}
           className="rounded-full object-cover"
           onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
         />
+        )}
         <span className="hidden text-sm font-semibold sm:block" style={{ color: 'var(--color-primary)' }}>
-          {tenant.companyName}
+          {tenant.nombre}
         </span>
       </div>
 
@@ -116,21 +118,23 @@ export const Header = memo(function Header({
       </div>
 
       <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:gap-3">
+        {demoEnabled && tenantOptions.length > 1 && (
         <label className="hidden items-center gap-2 text-xs text-gray-500 md:flex">
           Marca
           <select
-            value={tenantId}
-            onChange={(e) => setTenantId(e.target.value)}
+            value={tenant.id}
+            onChange={(e) => void switchTenant(e.target.value)}
             className="rounded-full border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm focus:outline-none"
             style={{ color: 'var(--color-primary)' }}
           >
-            {tenants.map((t) => (
+            {tenantOptions.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.companyName}
+                {t.nombre}
               </option>
             ))}
           </select>
         </label>
+        )}
 
         {user ? (
           <div className="flex items-center gap-3">
@@ -209,7 +213,7 @@ export const Header = memo(function Header({
                     Modo demo
                   </button>
                   <p className="mt-3 text-center text-xs text-gray-400">
-                    Entra como vendedor de prueba de {tenant.companyName}
+                    Entra como vendedor de prueba de {tenant.nombre}
                   </p>
                 </>
               )}

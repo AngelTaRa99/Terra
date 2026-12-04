@@ -19,12 +19,17 @@ function getSecret(): string {
   return 'terra-demo-secret-change-me';
 }
 
+/** Roles que pueden abrir sesión en el portal del tenant (superadmin llega en el Sprint 5). */
+export type SessionRol = 'admin' | 'vendedor';
+
+export const SESSION_ROLES: readonly SessionRol[] = ['admin', 'vendedor'];
+
 export interface SessionPayload {
   userId: string;
   nombre: string;
   email: string;
   tenantId: string;
-  rol: 'vendedor' | 'visitante';
+  rol: SessionRol;
 }
 
 export function hashPassword(password: string): string {

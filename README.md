@@ -5,127 +5,121 @@ A multi-tenant, white-label SaaS platform for real estate agencies to manage lot
 ## Features
 
 - **Interactive GIS Map** — SVG-based map with drag, pan, pinch-to-zoom, and mouse-wheel zoom. Polygons are color-coded by status (available, under visit, reserved, sold).
-- **KMZ/KML Parsing** — Reference KMZ/KML files in `/public`; the parser unzips KMZ archives, reads the placemarks and computes area, perimeter and side lengths from the polygon geometry (closing point removed). Status and price per m² are read from the description when present. Uploading KMZ from an admin panel is planned (Sprint 4).
-- **White-Label Tenant System** — Centralized `tenant.ts` configuration file. Each agency gets its own color theme, logo, favicon, contact email, and default map coordinates.
-- **Dynamic Theming** — Tailwind CSS color tokens (`primary`, `secondary`, `accent`, `map-bg`) are bound to CSS custom properties and injected at runtime via `TenantProvider`. Changing a tenant instantly updates the entire UI.
-- **Role-Based Access** — Real session-based auth (signed HTTP-only cookie). Authenticated agents see a state selector to update lot status. Visitors see a lead capture form that sends inquiries to the agency's configured email.
-- **Persistent Status** — Lot status is persisted to a local SQLite file and mirrored to a browser cache. This is not suitable for serverless hosting yet; the move to Postgres (Supabase) is planned for Sprint 1.
-- **Configurable Visit Timer** — `en_visita` lots auto-release back to `libre` after a configurable timeout (default 30 min, editable via env). For now the timer runs in the seller's browser; server-side expiry is planned for Sprint 2.
-- **Multi-Project Support** — Dropdown menu to switch between projects (subdivisions), each with its own KMZ data and geographic bounds.
+- **Multi-tenant by domain** — One codebase and one Postgres database. `src/proxy.ts` resolves the tenant from the request host and passes it to the app in an internal header (any client-sent value is discarded). Every query is scoped by `tenant_id`.
+- **Server-side theming** — The root layout reads the tenant row and injects `--color-primary`, `--color-secondary`, `--color-accent` and `--color-map-bg` into `<html>`, so there is no color flash on load.
+- **Single source of truth** — Projects and lots live only in the database. The public inventory shows only published projects of the current tenant.
+- **KML/KMZ parsing** — The parser (server-side, `@xmldom/xmldom`, no external entities) computes area, perimeter and side lengths from the polygon geometry (closing point removed). Status and price per m² are read from the description when present. Uploading KMZ from an admin panel is planned (Sprint 4).
+- **Seller access** — Signed HTTP-only session cookie + scrypt passwords. A seller can only sign in on their own tenant's domain, and can only change lots of their own tenant.
+- **Configurable visit timer** — `en_visita` lots auto-release after the tenant's `visita_timeout_min`. For now the timer runs in the seller's browser; server-side expiry is planned for Sprint 2.
 
 ## Tech Stack
 
 | Layer        | Technology                                   |
 |-------------|---------------------------------------------|
-| Framework   | Next.js 16 (App Router)                     |
-| Language    | TypeScript                                  |
+| Framework   | Next.js 16 (App Router, Proxy)              |
+| Language    | TypeScript (strict)                         |
 | Styling     | Tailwind CSS + CSS Custom Properties        |
 | Map         | Custom SVG renderer (no external map SDK)   |
-| Data Layer  | KML/KMZ parser (JSZip) + SQLite + local cache |
+| Database    | Supabase Postgres via `postgres` (server-only), RLS deny-all |
+| Validation  | zod in route handlers                       |
 | Auth        | Session cookie (HMAC-signed) + scrypt passwords, tenant-scoped |
-| State       | React Context + Hooks                       |
+| Tests       | Vitest (unit + Postgres integration)        |
 
 ## Project Structure
 
 ```
+supabase/
+├── migrations/        # SQL schema (tenants, usuarios, proyectos, terrenos, eventos, leads) + RLS
+└── seed/kml/          # Sample subdivisions used by `npm run db:seed`
+scripts/db/
+├── migrate.ts         # Applies pending migrations (tracked in terra_migrations)
+└── seed.ts            # Demo tenants, projects (from KML) and demo sellers
 src/
-├── app/               # Next.js App Router pages, API routes & layout
-│   ├── api/
-│   │   ├── terrenos/      # GET proyectos + PATCH estado (protegido)
-│   │   └── auth/          # login / logout / me (sesión por cookie)
-│   ├── globals.css    # CSS variables (fallback values)
-│   ├── icon.svg       # Favicon de la marca por defecto
-│   ├── layout.tsx     # Root layout with TenantProvider
-│   └── page.tsx       # Main map page
-├── components/        # UI components
-│   ├── Header.tsx     # Sticky header: proyecto, marca, acceso vendedor
-│   ├── MapContainer.tsx   # SVG map with pan/zoom/click interactions
-│   ├── TerrainSidebar.tsx # Slide-out sidebar with lot details
-│   └── ContactForm.tsx    # Visitor lead capture form
-├── config/
-│   └── tenant.ts      # Tenant definitions (brand, theme, contacts)
-├── hooks/
-│   ├── useProjects.ts # Project state, KMZ fetching & status persistence
-│   └── useAuth.ts     # Client-side session state (login/logout/me)
+├── proxy.ts           # Host → tenant resolution (cached 60 s)
+├── app/
+│   ├── api/terrenos/  # GET inventory of the host tenant · PATCH status (session tenant)
+│   ├── api/auth/      # login / demo / logout / me
+│   ├── layout.tsx     # Server layout: tenant theme + TenantProvider
+│   └── page.tsx       # Loads the tenant's published projects
+├── components/        # Header, MapApp, MapContainer, TerrainSidebar, ContactForm
+├── hooks/             # useProjects (inventory + visit timers), useAuth
 ├── lib/
-│   ├── TenantProvider.tsx  # Runtime theme injection context
-│   ├── auth.ts             # scrypt hashing + signed session cookies
-│   ├── db.ts               # SQLite (proyectos, terrenos, usuarios)
-│   ├── estadosStore.ts     # Local cache (localStorage) para el demo
-│   ├── kmlParser.ts        # KML/KMZ parser → Terreno[]
-│   └── mockData.ts         # Sample subdivisions & lots
+│   ├── db/            # client.ts (connection) · repo.ts (tenant-scoped queries)
+│   ├── tenant/        # host.ts (helpers) · resolve.ts · server.ts (getRequestTenant)
+│   ├── geo.ts         # Ring normalization, area, perimeter, centroid
+│   ├── kmlParser.ts   # KML/KMZ → Terreno[]
+│   └── auth.ts        # scrypt hashing + signed session cookies
 └── types/
-    └── index.ts       # TypeScript interfaces
 ```
+
+## Database setup (Supabase)
+
+1. Create a Supabase project. In **Project Settings → Database** copy two connection strings:
+   - **Direct / Session pooler (port 5432)** for migrations and seed.
+   - **Transaction pooler (port 6543)** for the app on Vercel.
+2. Apply the schema and sample data from your machine:
+
+   ```bash
+   DATABASE_URL="postgres://...:5432/postgres" NEXT_PUBLIC_DEMO=true npm run db:setup
+   ```
+
+   `db:migrate` and `db:seed` are idempotent. Omit `NEXT_PUBLIC_DEMO=true` to skip the demo sellers.
+3. In Vercel, set `DATABASE_URL` (port 6543), `AUTH_SECRET`, `DEFAULT_TENANT_ID` and, for the public demo, `NEXT_PUBLIC_DEMO=true`. Redeploy.
+
+The app connects with the database owner role, so RLS does not get in its way; the `anon` and `authenticated` roles have no access at all, so a leaked Supabase public key exposes nothing.
 
 ## Adding a New Tenant
 
-Edit `src/config/tenant.ts` and add an entry:
+Until the superadmin panel exists (Sprint 5), insert a row:
 
-```ts
-'new-agency': {
-  id: 'new-agency',
-  companyName: 'New Agency',
-  domain: 'new.terra-saas.com',
-  assets: {
-    logoUrl: '/logos/new-logo.svg',
-  },
-  theme: {
-    primary: '#your-hex',
-    secondary: '#your-hex',
-    accent: '#your-hex',
-    mapBackground: '#your-hex',
-  },
-  contactFormEmail: 'leads@new-agency.com',
-  mapSettings: {
-    lat: 25.0,
-    lng: -100.0,
-    defaultZoom: 15,
-  },
-}
+```sql
+INSERT INTO tenants (id, nombre, dominio, tema, logo_url, email_contacto)
+VALUES ('nueva-agencia', 'Nueva Agencia', 'nueva.terra-saas.com',
+        '{"primary":"#0f766e","secondary":"#0369a1","accent":"#ca8a04","mapBackground":"#f8fafc"}',
+        '/logos/nueva-logo.svg', 'ventas@nueva-agencia.com');
 ```
 
-No component modifications required.
+Point the domain to Vercel and it will be served with that brand. No code changes.
 
 ## Getting Started
 
 ```bash
 npm install
+cp .env.example .env.local   # adjust DATABASE_URL
+npm run db:setup             # needs a running Postgres
 npm run dev
 ```
 
-Checks (the same ones CI runs on every PR):
+The development server starts at `http://localhost:3000`. Unknown hosts such as `localhost` use `DEFAULT_TENANT_ID`. In demo mode the **Marca** selector switches tenants (it signs you out, since sessions belong to one tenant).
+
+Checks (the same ones CI runs on every PR, with a Postgres service):
 
 ```bash
 npm run lint
 npm run typecheck
-npm test
+npm test        # integration tests run when DATABASE_URL is set
 npm run build
 ```
 
-The development server starts at `http://localhost:3000`. The default tenant is `inmobiliaria-alpha`. To switch tenants in development, update `NEXT_PUBLIC_TENANT_ID` in `.env.local`.
+### Demo access
 
-### Demo credentials
-
-With `NEXT_PUBLIC_DEMO=true` (see `.env.example`), click **Acceso vendedor** in the header, then **Modo demo**. The server signs you in as the demo seller of the current brand; no password is shipped to the browser.
+With `NEXT_PUBLIC_DEMO=true`, click **Acceso vendedor**, then **Modo demo**. The server signs you in as the demo seller of the current brand; no password is shipped to the browser.
 
 | Tenant                | Email                 |
 |-----------------------|-----------------------|
 | Inmobiliaria Alpha    | `vendedor@alpha.com`  |
 | Beta Bienes Raíces    | `vendedor@beta.com`   |
 
-To log in with the form instead, set `DEMO_PASSWORD` before the database is first seeded. Demo users are only seeded in demo mode.
-
-You can also switch brands from the **Marca** dropdown in the header to see the white-label theming change live.
+To log in with the form instead, set `DEMO_PASSWORD` before running the seed.
 
 ## Environment Variables
 
-| Variable                         | Description                                            |
-|----------------------------------|--------------------------------------------------------|
-| `NEXT_PUBLIC_TENANT_ID`          | Default tenant ID for local development                |
-| `NEXT_PUBLIC_MAP_DATA_URL`       | URL to the default KML/KMZ or GeoJSON                  |
-| `NEXT_PUBLIC_VISITA_TIMEOUT_MIN` | Minutes before an `en_visita` lot auto-releases (`0` disables) |
-| `AUTH_SECRET`                    | Secret used to sign session cookies (long random value in prod) |
-| `AUTH_COOKIE_SECURE`             | Set `false` to test the production build over plain HTTP locally (default `true` in prod) |
-| `NEXT_PUBLIC_DEMO`               | `true` enables the **Modo demo** button and seeds demo sellers (build-time) |
-| `DEMO_PASSWORD`                  | Optional password for the seeded demo sellers; random if empty |
+| Variable             | Description |
+|----------------------|-------------|
+| `DATABASE_URL`       | Postgres connection string (server only) |
+| `DATABASE_POOL_MAX`  | Optional max connections per instance (default 5) |
+| `DEFAULT_TENANT_ID`  | Tenant for unregistered hosts (localhost, Vercel previews). Empty = 404 |
+| `AUTH_SECRET`        | Secret used to sign session cookies (long random value in prod) |
+| `AUTH_COOKIE_SECURE` | Set `false` to test the production build over plain HTTP locally |
+| `NEXT_PUBLIC_DEMO`   | `true` enables **Modo demo**, the brand selector and demo sellers in the seed (build-time) |
+| `DEMO_PASSWORD`      | Optional password for the seeded demo sellers; random if empty |

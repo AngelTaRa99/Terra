@@ -1,6 +1,7 @@
-import { Coordenada, Proyecto, Terreno, TerrenoEstado } from '@/types';
+import { Coordenada, Terreno, TerrenoEstado } from '@/types';
 import { ringMetrics } from '@/lib/geo';
 import JSZip from 'jszip';
+import { DOMParser } from '@xmldom/xmldom';
 
 function parseEstado(desc: string): TerrenoEstado {
   if (/\bvendido\b/i.test(desc)) return 'vendido';
@@ -46,9 +47,9 @@ function getOuterCoordinates(pm: Element): string | null {
  * de la descripción solo se toman estado y precio por m² (opcionales).
  */
 export function parseKmlText(xml: string): Terreno[] {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(xml, 'text/xml');
-  const placemarks = Array.from(doc.getElementsByTagNameNS('*', 'Placemark'));
+  // xmldom no resuelve entidades externas (sin XXE) y funciona en Node.
+  const doc = new DOMParser({ onError: () => {} }).parseFromString(xml, 'text/xml');
+  const placemarks = Array.from(doc.getElementsByTagNameNS('*', 'Placemark')) as unknown as Element[];
   const terrenos: Terreno[] = [];
 
   for (const pm of placemarks) {
@@ -71,45 +72,10 @@ export function parseKmlText(xml: string): Terreno[] {
   return terrenos;
 }
 
-async function loadKmlText(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to fetch ${url}`);
-
-  if (/\.kmz$/i.test(url)) {
-    const zip = await JSZip.loadAsync(await res.arrayBuffer());
-    const entry = Object.values(zip.files).find(
-      (f) => !f.dir && /\.kml$/i.test(f.name)
-    );
-    if (!entry) throw new Error(`KMZ ${url} has no KML entry`);
-    return entry.async('text');
-  }
-
-  return res.text();
-}
-
-export async function fetchKmlAsProyecto(url: string, proyectoId?: string): Promise<Proyecto | null> {
-  try {
-    const xml = await loadKmlText(url);
-    const terrenos = parseKmlText(xml).map((t) => ({
-      ...t,
-      proyecto_id: proyectoId ?? t.proyecto_id,
-    }));
-    if (terrenos.length === 0) return null;
-
-    const lats = terrenos.flatMap((t) => t.ubicacion.map((c) => c.lat));
-    const lngs = terrenos.flatMap((t) => t.ubicacion.map((c) => c.lng));
-
-    return {
-      id: proyectoId ?? url,
-      nombre: url.split('/').pop()?.replace(/\.kml$/, '').replace(/^./, (c) => c.toUpperCase()) ?? 'Proyecto',
-      archivo_kmz_url: url.replace(/\.kml$/, '.kmz'),
-      coordenadas_centro: {
-        lat: (Math.min(...lats) + Math.max(...lats)) / 2,
-        lng: (Math.min(...lngs) + Math.max(...lngs)) / 2,
-      },
-      terrenos,
-    };
-  } catch {
-    return null;
-  }
+/** Extrae el primer .kml de un KMZ (zip). */
+export async function kmzToKmlText(data: ArrayBuffer | Uint8Array): Promise<string> {
+  const zip = await JSZip.loadAsync(data);
+  const entry = Object.values(zip.files).find((f) => !f.dir && /\.kml$/i.test(f.name));
+  if (!entry) throw new Error('El KMZ no contiene un archivo KML');
+  return entry.async('text');
 }

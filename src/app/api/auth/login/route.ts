@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { findUsuarioByEmail } from '@/lib/db';
-import { verifyPassword, setSession } from '@/lib/auth';
+import { z } from 'zod';
+import { findUsuarioByEmail } from '@/lib/db/repo';
+import { verifyPassword, setSession, SESSION_ROLES, SessionRol } from '@/lib/auth';
 import { rateLimitByIp } from '@/lib/rateLimit';
+import { getRequestTenant } from '@/lib/tenant/server';
+
+const LoginBody = z.object({
+  email: z.string().trim().toLowerCase().email().max(255),
+  password: z.string().min(1).max(200),
+});
 
 export async function POST(request: NextRequest) {
   if (process.env.NODE_ENV === 'production') {
@@ -17,36 +24,35 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  let body: { email?: string; password?: string };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'JSON inválido' }, { status: 400 });
-  }
-  const { email, password } = body;
-
-  if (!email || !password) {
+  const parsed = LoginBody.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
     return NextResponse.json({ error: 'Faltan credenciales' }, { status: 400 });
   }
+  const { email, password } = parsed.data;
 
-  const user = findUsuarioByEmail(String(email).toLowerCase());
-  if (!user || !verifyPassword(String(password), user.passwordHash)) {
+  const tenant = await getRequestTenant();
+  const user = await findUsuarioByEmail(email);
+  const ok =
+    !!user &&
+    verifyPassword(password, user.passwordHash) &&
+    // Cada vendedor entra solo desde el dominio de su tenant.
+    !!tenant &&
+    user.tenantId === tenant.id &&
+    SESSION_ROLES.includes(user.rol as SessionRol);
+
+  if (!ok || !user || !tenant) {
     return NextResponse.json({ error: 'Credenciales inválidas' }, { status: 401 });
   }
 
-  await setSession({
+  const session = {
     userId: user.id,
     nombre: user.nombre,
     email: user.email,
-    tenantId: user.tenant_id,
-    rol: user.rol,
-  });
+    tenantId: tenant.id,
+    rol: user.rol as SessionRol,
+  };
+  await setSession(session);
 
-  return NextResponse.json({
-    id: user.id,
-    nombre: user.nombre,
-    email: user.email,
-    tenantId: user.tenant_id,
-    rol: user.rol,
-  });
+  const { userId, ...rest } = session;
+  return NextResponse.json({ id: userId, ...rest });
 }

@@ -134,7 +134,7 @@ export function TerrainSidebar({
             </select>
           </div>
         ) : (
-          <ContactForm contactEmail={tenant.contactFormEmail} />
+          <ContactForm contactEmail={tenant.emailContacto} />
         )}
       </div>
     </div>
