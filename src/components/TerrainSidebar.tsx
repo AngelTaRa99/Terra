@@ -3,6 +3,8 @@
 import { Terreno, TerrenoEstado } from '@/types';
 import { ContactForm } from './ContactForm';
 import { useTenant } from '@/lib/TenantProvider';
+import { ESTADO_BADGE, ESTADO_LABEL } from '@/lib/estadoStyles';
+import { estadoKey } from '@/lib/estadosStore';
 
 interface TerrainSidebarProps {
   terreno: Terreno | null;
@@ -12,20 +14,6 @@ interface TerrainSidebarProps {
   onEstadoChange?: (id: string, estado: TerrenoEstado) => void;
   visitaEndTimes?: Record<string, number>;
 }
-
-const ESTADO_LABEL: Record<TerrenoEstado, string> = {
-  libre: 'Libre',
-  en_visita: 'En visita',
-  apartado: 'Apartado',
-  vendido: 'Vendido',
-};
-
-const ESTADO_COLOR: Record<TerrenoEstado, string> = {
-  libre: 'bg-green-100 text-green-800',
-  en_visita: 'bg-yellow-100 text-yellow-800',
-  apartado: 'bg-orange-100 text-orange-800',
-  vendido: 'bg-green-100 text-green-800',
-};
 
 function formatVisita(ms: number): string {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
@@ -65,13 +53,13 @@ export function TerrainSidebar({
 
         <div className="mt-3 flex items-center gap-2">
           <span
-            className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${ESTADO_COLOR[terreno.estado]}`}
+            className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${ESTADO_BADGE[terreno.estado]}`}
           >
             {ESTADO_LABEL[terreno.estado]}
           </span>
-          {terreno.estado === 'en_visita' && visitaEndTimes[terreno.id_terreno] && (
+          {terreno.estado === 'en_visita' && visitaEndTimes[estadoKey(terreno.proyecto_id, terreno.id_terreno)] && (
             <span className="text-xs font-mono text-gray-400">
-              {formatVisita(visitaEndTimes[terreno.id_terreno] - now)}
+              {formatVisita(visitaEndTimes[estadoKey(terreno.proyecto_id, terreno.id_terreno)] - now)}
             </span>
           )}
         </div>
