@@ -2,7 +2,9 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import { MOCK_PROYECTOS } from './mockData';
+import { randomBytes } from 'crypto';
 import { hashPassword } from './auth';
+import { DEMO_USERS, isDemoMode } from './demo';
 import { TerrenoEstado } from '@/types';
 
 interface TerrenoRow {
@@ -91,15 +93,23 @@ function seedIfEmpty() {
   });
   tx();
 
+  seedDemoUsers();
+}
+
+/**
+ * Solo en modo demo. La contraseña sale de DEMO_PASSWORD; si no está definida
+ * se genera una aleatoria y únicamente funciona el botón "Modo demo".
+ */
+function seedDemoUsers() {
+  if (!isDemoMode()) return;
   const userCount = db!.prepare('SELECT COUNT(*) as c FROM usuarios').get() as { c: number };
-  if (userCount.c === 0) {
-    const insertUser = db!.prepare(
-      'INSERT INTO usuarios (id, tenant_id, nombre, email, password_hash, rol) VALUES (?, ?, ?, ?, ?, ?)'
-    );
-    const pw = process.env.DEMO_PASSWORD ?? 'demo1234';
-    const pwHash = hashPassword(pw);
-    insertUser.run('u-alpha', 'inmobiliaria-alpha', 'Vendedor Alpha', 'vendedor@alpha.com', pwHash, 'vendedor');
-    insertUser.run('u-beta', 'beta-bienes-raices', 'Vendedor Beta', 'vendedor@beta.com', pwHash, 'vendedor');
+  if (userCount.c > 0) return;
+  const insertUser = db!.prepare(
+    'INSERT INTO usuarios (id, tenant_id, nombre, email, password_hash, rol) VALUES (?, ?, ?, ?, ?, ?)'
+  );
+  const pwHash = hashPassword(process.env.DEMO_PASSWORD || randomBytes(24).toString('hex'));
+  for (const [tenantId, u] of Object.entries(DEMO_USERS)) {
+    insertUser.run(u.id, tenantId, u.nombre, u.email, pwHash, 'vendedor');
   }
 }
 
