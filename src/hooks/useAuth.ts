@@ -36,12 +36,17 @@ export function useAuth() {
     return true;
   }, []);
 
-  const loginDemo = useCallback(async (): Promise<boolean> => {
-    const res = await fetch('/api/auth/demo', { method: 'POST' });
-    if (!res.ok) return false;
-    const data: AuthUser = await res.json();
-    if (data?.rol === 'vendedor' || data?.rol === 'admin') setUser(data);
-    return true;
+  /** Devuelve null si entró, o el motivo del error para mostrarlo. */
+  const loginDemo = useCallback(async (): Promise<string | null> => {
+    try {
+      const res = await fetch('/api/auth/demo', { method: 'POST' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) return data?.error ?? `Error ${res.status}`;
+      if (data?.rol === 'vendedor' || data?.rol === 'admin') setUser(data as AuthUser);
+      return null;
+    } catch {
+      return 'Sin conexión con el servidor';
+    }
   }, []);
 
   const logout = useCallback(async () => {
