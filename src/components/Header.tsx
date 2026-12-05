@@ -13,7 +13,7 @@ interface HeaderProps {
   onProjectChange: (id: string) => void;
   user: AuthUser | null;
   onLogin: (email: string, password: string) => Promise<boolean>;
-  onDemoLogin: () => Promise<boolean>;
+  onDemoLogin: () => Promise<string | null>;
   onLogout: () => void;
 }
 
@@ -55,10 +55,10 @@ export const Header = memo(function Header({
   const handleDemoLogin = async () => {
     setError('');
     setBusy(true);
-    const ok = await onDemoLogin();
+    const err = await onDemoLogin();
     setBusy(false);
-    if (ok) setShowLogin(false);
-    else setError('No se pudo iniciar el acceso demo');
+    if (err) setError(`No se pudo iniciar el acceso demo: ${err}`);
+    else setShowLogin(false);
   };
 
   return (
