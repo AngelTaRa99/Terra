@@ -66,6 +66,7 @@ export function parseKmlText(xml: string): Terreno[] {
       ...metrics,
       precio_metro_cuadrado: parsePrice(desc),
       estado: parseEstado(desc),
+      visita_expira_at: null,
     });
   }
 

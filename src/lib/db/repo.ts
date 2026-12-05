@@ -1,6 +1,7 @@
 import 'server-only';
 import { getSql } from './client';
-import { Coordenada, Proyecto, Terreno, TerrenoEstado } from '@/types';
+import postgres from 'postgres';
+import { Coordenada, Inventario, Proyecto, Terreno, TerrenoEstado } from '@/types';
 import { Tenant, TenantOption, TenantTheme } from '@/types/tenant';
 
 /**
@@ -75,6 +76,7 @@ interface TerrenoRow {
   medidas_lados: (string | number)[];
   precio_m2: string;
   estado: TerrenoEstado;
+  visita_expira_at: Date | null;
 }
 
 function toTerreno(r: TerrenoRow): Terreno {
@@ -87,12 +89,48 @@ function toTerreno(r: TerrenoRow): Terreno {
     ubicacion: r.ubicacion,
     precio_metro_cuadrado: Number(r.precio_m2),
     estado: r.estado,
+    visita_expira_at: r.visita_expira_at ? r.visita_expira_at.toISOString() : null,
   };
 }
 
+type Db = postgres.Sql | postgres.TransactionSql;
+
+/**
+ * Libera las visitas vencidas del tenant (expiración perezosa, sin cron) y las
+ * registra en la bitácora con usuario NULL. Si dos peticiones corren a la vez,
+ * el bloqueo de fila del UPDATE evita eventos duplicados.
+ */
+export async function liberarVisitasVencidas(tenantId: string, db: Db = getSql()): Promise<number> {
+  const rows = await db`
+    WITH liberados AS (
+      UPDATE terrenos
+         SET estado = 'libre', visita_expira_at = NULL, actualizado_por = NULL, updated_at = NOW()
+       WHERE tenant_id = ${tenantId} AND estado = 'en_visita' AND visita_expira_at < NOW()
+      RETURNING tenant_id, proyecto_id, clave
+    )
+    INSERT INTO terreno_eventos (tenant_id, proyecto_id, clave, estado_anterior, estado_nuevo, usuario_id)
+    SELECT tenant_id, proyecto_id, clave, 'en_visita', 'libre', NULL FROM liberados
+    RETURNING id`;
+  return rows.length;
+}
+
+/** Inventario público del tenant con la hora del servidor de base de datos. */
+export async function getInventario(tenantId: string): Promise<Inventario> {
+  await liberarVisitasVencidas(tenantId);
+  const [proyectos, [{ ahora }]] = await Promise.all([
+    listProyectosPublicados(tenantId, { liberar: false }),
+    getSql()<{ ahora: Date }[]>`SELECT NOW() AS ahora`,
+  ]);
+  return { proyectos, serverNow: ahora.toISOString() };
+}
+
 /** Proyectos publicados del tenant con sus terrenos, ordenados por nombre. */
-export async function listProyectosPublicados(tenantId: string): Promise<Proyecto[]> {
+export async function listProyectosPublicados(
+  tenantId: string,
+  opts: { liberar?: boolean } = {}
+): Promise<Proyecto[]> {
   const sql = getSql();
+  if (opts.liberar !== false) await liberarVisitasVencidas(tenantId);
   const proyectos = await sql<ProyectoRow[]>`
     SELECT id, slug, nombre, centro FROM proyectos
      WHERE tenant_id = ${tenantId} AND publicado
@@ -100,7 +138,8 @@ export async function listProyectosPublicados(tenantId: string): Promise<Proyect
   if (proyectos.length === 0) return [];
 
   const terrenos = await sql<TerrenoRow[]>`
-    SELECT proyecto_id, clave, ubicacion, area_m2, perimetro_m, medidas_lados, precio_m2, estado
+    SELECT proyecto_id, clave, ubicacion, area_m2, perimetro_m, medidas_lados, precio_m2, estado,
+           visita_expira_at
       FROM terrenos
      WHERE tenant_id = ${tenantId} AND proyecto_id IN ${sql(proyectos.map((p) => p.id))}
      ORDER BY clave`;
@@ -121,25 +160,60 @@ export async function listProyectosPublicados(tenantId: string): Promise<Proyect
   }));
 }
 
+export type CambioEstadoResultado =
+  | { tipo: 'ok'; estado: TerrenoEstado; visita_expira_at: string | null }
+  | { tipo: 'conflicto'; estado: TerrenoEstado; visita_expira_at: string | null }
+  | { tipo: 'no_encontrado' };
+
 /**
- * Cambia el estado de un terreno del tenant. Devuelve false si el terreno no
- * existe en ese tenant (incluye intentos de tocar terrenos de otro tenant).
+ * Cambia el estado de un terreno del tenant con control de concurrencia: solo
+ * se aplica si el estado actual es el que el vendedor estaba viendo
+ * (`esperado`). Si otro vendedor se adelantó devuelve 'conflicto' con el estado
+ * real. Un terreno de otro tenant se reporta como 'no_encontrado'.
+ * La caducidad de la visita la calcula la base con el timeout del tenant.
  */
-export async function updateTerrenoEstado(params: {
+export async function cambiarEstadoTerreno(params: {
   tenantId: string;
   proyectoId: string;
   clave: string;
-  estado: TerrenoEstado;
+  esperado: TerrenoEstado;
+  nuevo: TerrenoEstado;
   usuarioId: string;
-}): Promise<boolean> {
-  const { tenantId, proyectoId, clave, estado, usuarioId } = params;
-  const rows = await getSql()`
-    UPDATE terrenos
-       SET estado = ${estado}, visita_expira_at = NULL,
-           actualizado_por = ${usuarioId}, updated_at = NOW()
-     WHERE tenant_id = ${tenantId} AND proyecto_id = ${proyectoId} AND clave = ${clave}
-    RETURNING clave`;
-  return rows.length > 0;
+}): Promise<CambioEstadoResultado> {
+  const { tenantId, proyectoId, clave, esperado, nuevo, usuarioId } = params;
+  const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+  return getSql().begin(async (tx) => {
+    await liberarVisitasVencidas(tenantId, tx);
+
+    const updated = await tx<{ estado: TerrenoEstado; visita_expira_at: Date | null }[]>`
+      UPDATE terrenos t
+         SET estado = ${nuevo}::terreno_estado,
+             visita_expira_at = CASE
+               WHEN ${nuevo}::terreno_estado = 'en_visita' AND te.visita_timeout_min > 0
+               THEN NOW() + make_interval(mins => te.visita_timeout_min)
+             END,
+             actualizado_por = ${usuarioId}, updated_at = NOW()
+        FROM tenants te
+       WHERE te.id = t.tenant_id
+         AND t.tenant_id = ${tenantId} AND t.proyecto_id = ${proyectoId} AND t.clave = ${clave}
+         AND t.estado = ${esperado}::terreno_estado
+      RETURNING t.estado, t.visita_expira_at`;
+
+    if (updated.length > 0) {
+      await tx`
+        INSERT INTO terreno_eventos (tenant_id, proyecto_id, clave, estado_anterior, estado_nuevo, usuario_id)
+        VALUES (${tenantId}, ${proyectoId}, ${clave}, ${esperado}::terreno_estado,
+                ${nuevo}::terreno_estado, ${usuarioId})`;
+      return { tipo: 'ok', estado: updated[0].estado, visita_expira_at: iso(updated[0].visita_expira_at) };
+    }
+
+    const [actual] = await tx<{ estado: TerrenoEstado; visita_expira_at: Date | null }[]>`
+      SELECT estado, visita_expira_at FROM terrenos
+       WHERE tenant_id = ${tenantId} AND proyecto_id = ${proyectoId} AND clave = ${clave}`;
+    if (!actual) return { tipo: 'no_encontrado' };
+    return { tipo: 'conflicto', estado: actual.estado, visita_expira_at: iso(actual.visita_expira_at) };
+  });
 }
 
 export type UsuarioRol = 'superadmin' | 'admin' | 'vendedor';
@@ -151,13 +225,22 @@ export interface UsuarioAuth {
   email: string;
   rol: UsuarioRol;
   passwordHash: string;
+  sessionVersion: number;
 }
 
 export async function findUsuarioByEmail(email: string): Promise<UsuarioAuth | null> {
   const rows = await getSql()<
-    { id: string; tenant_id: string | null; nombre: string; email: string; rol: UsuarioRol; password_hash: string }[]
+    {
+      id: string;
+      tenant_id: string | null;
+      nombre: string;
+      email: string;
+      rol: UsuarioRol;
+      password_hash: string;
+      session_version: number;
+    }[]
   >`
-    SELECT id, tenant_id, nombre, email, rol, password_hash
+    SELECT id, tenant_id, nombre, email, rol, password_hash, session_version
       FROM usuarios WHERE email = ${email.toLowerCase()} AND activo`;
   const r = rows[0];
   if (!r) return null;
@@ -168,5 +251,28 @@ export async function findUsuarioByEmail(email: string): Promise<UsuarioAuth | n
     email: r.email,
     rol: r.rol,
     passwordHash: r.password_hash,
+    sessionVersion: r.session_version,
   };
+}
+
+/** Datos vigentes del usuario para validar una sesión (activo, rol, versión). */
+export async function getUsuarioSesion(userId: string): Promise<{
+  tenantId: string | null;
+  nombre: string;
+  rol: UsuarioRol;
+  sessionVersion: number;
+} | null> {
+  const rows = await getSql()<
+    { tenant_id: string | null; nombre: string; rol: UsuarioRol; session_version: number }[]
+  >`
+    SELECT tenant_id, nombre, rol, session_version FROM usuarios WHERE id = ${userId} AND activo`;
+  const r = rows[0];
+  return r
+    ? { tenantId: r.tenant_id, nombre: r.nombre, rol: r.rol, sessionVersion: r.session_version }
+    : null;
+}
+
+/** Invalida todas las sesiones abiertas del usuario. */
+export async function revocarSesiones(userId: string): Promise<void> {
+  await getSql()`UPDATE usuarios SET session_version = session_version + 1 WHERE id = ${userId}`;
 }

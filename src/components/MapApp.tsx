@@ -5,16 +5,16 @@ import { MapContainer } from '@/components/MapContainer';
 import { TerrainSidebar } from '@/components/TerrainSidebar';
 import { useProjects } from '@/hooks/useProjects';
 import { useAuth } from '@/hooks/useAuth';
-import { Proyecto, TERRENO_ESTADOS } from '@/types';
+import { Inventario, TERRENO_ESTADOS } from '@/types';
+import { terrenoKey } from '@/lib/terrenoKey';
 import { ESTADO_LABEL, ESTADO_LEGEND } from '@/lib/estadoStyles';
 
 interface MapAppProps {
-  initialProjects: Proyecto[];
-  visitaTimeoutMin: number;
+  initialInventario: Inventario;
 }
 
-export function MapApp({ initialProjects, visitaTimeoutMin }: MapAppProps) {
-  const { user, login, loginDemo, logout } = useAuth();
+export function MapApp({ initialInventario }: MapAppProps) {
+  const { user, login, loginDemo, logout, clearUser } = useAuth();
   const {
     projects,
     currentProject,
@@ -26,7 +26,12 @@ export function MapApp({ initialProjects, visitaTimeoutMin }: MapAppProps) {
     setSelectedTerrenoId,
     updateTerrenoEstado,
     visitaEndTimes,
-  } = useProjects(initialProjects, visitaTimeoutMin);
+    aviso,
+    guardando,
+  } = useProjects(initialInventario, clearUser);
+  const selectedKey = selectedTerreno
+    ? terrenoKey(selectedTerreno.proyecto_id, selectedTerreno.id_terreno)
+    : null;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden" style={{ backgroundColor: 'var(--color-map-bg)' }}>
@@ -58,8 +63,10 @@ export function MapApp({ initialProjects, visitaTimeoutMin }: MapAppProps) {
           isLoggedIn={!!user}
           now={now}
           onClose={() => setSelectedTerrenoId(null)}
-          onEstadoChange={updateTerrenoEstado}
+          onEstadoChange={(id, estado) => void updateTerrenoEstado(id, estado)}
           visitaEndTimes={visitaEndTimes}
+          aviso={aviso && aviso.key === selectedKey ? aviso.mensaje : null}
+          guardando={guardando !== null && guardando === selectedKey}
         />
       </div>
     </div>

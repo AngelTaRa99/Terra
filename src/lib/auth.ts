@@ -30,6 +30,8 @@ export interface SessionPayload {
   email: string;
   tenantId: string;
   rol: SessionRol;
+  /** usuarios.session_version al iniciar sesión; si cambia, la sesión deja de valer. */
+  sv: number;
 }
 
 export function hashPassword(password: string): string {
@@ -67,7 +69,7 @@ export function verifySessionToken(token: string): SessionPayload | null {
   if (got.length !== expected.length || !timingSafeEqual(got, expected)) return null;
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-    if (!payload.userId || !payload.rol) return null;
+    if (!payload.userId || !payload.rol || typeof payload.sv !== 'number') return null;
     if (typeof payload.exp !== 'number' || payload.exp < Date.now()) return null;
     return payload as SessionPayload;
   } catch {

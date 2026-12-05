@@ -4,7 +4,8 @@ import { Terreno, TerrenoEstado } from '@/types';
 import { ContactForm } from './ContactForm';
 import { useTenant } from '@/lib/TenantProvider';
 import { ESTADO_BADGE, ESTADO_LABEL } from '@/lib/estadoStyles';
-import { estadoKey } from '@/lib/estadosStore';
+import { terrenoKey } from '@/lib/terrenoKey';
+import { TERRENO_ESTADOS } from '@/types';
 
 interface TerrainSidebarProps {
   terreno: Terreno | null;
@@ -13,6 +14,9 @@ interface TerrainSidebarProps {
   onClose: () => void;
   onEstadoChange?: (id: string, estado: TerrenoEstado) => void;
   visitaEndTimes?: Record<string, number>;
+  /** Mensaje para el terreno abierto (p. ej. otro vendedor se adelantó). */
+  aviso?: string | null;
+  guardando?: boolean;
 }
 
 function formatVisita(ms: number): string {
@@ -29,10 +33,13 @@ export function TerrainSidebar({
   onClose,
   onEstadoChange,
   visitaEndTimes = {},
+  aviso = null,
+  guardando = false,
 }: TerrainSidebarProps) {
   const { tenant } = useTenant();
 
   if (!terreno) return null;
+  const visitaEnd = visitaEndTimes[terrenoKey(terreno.proyecto_id, terreno.id_terreno)];
 
   return (
     <div className="absolute inset-y-0 right-0 z-30">
@@ -57,9 +64,9 @@ export function TerrainSidebar({
           >
             {ESTADO_LABEL[terreno.estado]}
           </span>
-          {terreno.estado === 'en_visita' && visitaEndTimes[estadoKey(terreno.proyecto_id, terreno.id_terreno)] && (
-            <span className="text-xs font-mono text-gray-400">
-              {formatVisita(visitaEndTimes[estadoKey(terreno.proyecto_id, terreno.id_terreno)] - now)}
+          {terreno.estado === 'en_visita' && visitaEnd !== undefined && now > 0 && (
+            <span className="text-xs font-mono text-gray-400" aria-label="Tiempo restante de la visita">
+              {formatVisita(visitaEnd - now)}
             </span>
           )}
         </div>
@@ -121,17 +128,25 @@ export function TerrainSidebar({
             <select
               id="cambiar-estado"
               value={terreno.estado}
+              disabled={guardando}
               onChange={(e) =>
                 onEstadoChange?.(terreno.id_terreno, e.target.value as TerrenoEstado)
               }
-              className="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none"
+              className="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none disabled:opacity-60"
               style={{ borderColor: 'var(--color-primary)' }}
             >
-              <option value="libre">Libre</option>
-              <option value="en_visita">En visita</option>
-              <option value="apartado">Apartado</option>
-              <option value="vendido">Vendido</option>
+              {TERRENO_ESTADOS.map((e) => (
+                <option key={e} value={e}>
+                  {ESTADO_LABEL[e]}
+                </option>
+              ))}
             </select>
+            {guardando && <p className="mt-2 text-xs text-gray-500">Guardando…</p>}
+            {aviso && (
+              <p role="alert" className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                {aviso}
+              </p>
+            )}
           </div>
         ) : (
           <ContactForm contactEmail={tenant.emailContacto} />

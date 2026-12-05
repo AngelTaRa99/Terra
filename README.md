@@ -10,7 +10,9 @@ A multi-tenant, white-label SaaS platform for real estate agencies to manage lot
 - **Single source of truth** — Projects and lots live only in the database. The public inventory shows only published projects of the current tenant.
 - **KML/KMZ parsing** — The parser (server-side, `@xmldom/xmldom`, no external entities) computes area, perimeter and side lengths from the polygon geometry (closing point removed). Status and price per m² are read from the description when present. Uploading KMZ from an admin panel is planned (Sprint 4).
 - **Seller access** — Signed HTTP-only session cookie + scrypt passwords. A seller can only sign in on their own tenant's domain, and can only change lots of their own tenant.
-- **Configurable visit timer** — `en_visita` lots auto-release after the tenant's `visita_timeout_min`. For now the timer runs in the seller's browser; server-side expiry is planned for Sprint 2.
+- **Server-authoritative lot status** — Each change is a conditional `UPDATE` (the status the seller was looking at must still be current), so if another seller got there first the API answers `409` and the UI shows the current status. Every change and every automatic release is logged in `terreno_eventos`.
+- **Visits that expire on the server** — `en_visita` stores `visita_expira_at` (from the tenant's `visita_timeout_min`). Expired visits are released lazily on the next read; no cron needed. The map refreshes every 15 s while the tab is visible.
+- **Revocable sessions** — The session cookie carries `usuarios.session_version`; bumping it (`POST /api/auth/logout` with `{"todas": true}`) signs the user out everywhere.
 
 ## Tech Stack
 

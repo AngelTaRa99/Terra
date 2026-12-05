@@ -1,70 +1,126 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { Proyecto, TerrenoEstado } from '@/types';
-import { estadoKey, loadVisitas, saveVisitas } from '@/lib/estadosStore';
+import { Inventario, Proyecto, TerrenoEstado } from '@/types';
+import { ESTADO_LABEL } from '@/lib/estadoStyles';
+import { terrenoKey } from '@/lib/terrenoKey';
 
-async function fetchProyectos(): Promise<Proyecto[] | null> {
+const REFRESH_MS = 15_000;
+
+export interface AvisoTerreno {
+  key: string;
+  mensaje: string;
+}
+
+async function fetchInventario(): Promise<Inventario | null> {
   try {
     const res = await fetch('/api/terrenos', { cache: 'no-store' });
     if (!res.ok) return null;
-    return (await res.json()) as Proyecto[];
+    return (await res.json()) as Inventario;
   } catch {
     return null;
   }
 }
 
-async function patchEstado(proyecto_id: string, id_terreno: string, estado: TerrenoEstado) {
-  try {
-    const res = await fetch('/api/terrenos', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ proyecto_id, id_terreno, estado }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Inventario del tenant. La base de datos es la fuente de verdad: el servidor
- * manda los proyectos iniciales y cada cambio se confirma con PATCH. Si el
- * servidor rechaza un cambio, se vuelve a leer el inventario.
- * Las cuentas regresivas de visita siguen en el navegador hasta el Sprint 2.
+ * Inventario del tenant. El servidor es la única fuente de verdad: decide la
+ * caducidad de las visitas y rechaza (409) un cambio si otro vendedor se
+ * adelantó. El cliente refresca cada 15 s mientras la pestaña está visible.
  */
-export function useProjects(initialProjects: Proyecto[], visitaTimeoutMin: number) {
-  const visitaTimeoutMs = Math.max(0, visitaTimeoutMin) * 60_000;
-  const [projects, setProjects] = useState<Proyecto[]>(initialProjects);
+export function useProjects(initial: Inventario, onSessionExpired: () => void) {
+  const [projects, setProjects] = useState<Proyecto[]>(initial.proyectos);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
-    initialProjects[0]?.id ?? ''
+    initial.proyectos[0]?.id ?? ''
   );
   const [selectedTerrenoId, setSelectedTerrenoId] = useState<string | null>(null);
-
-  const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  const [visitaEndTimes, setVisitaEndTimes] = useState<Record<string, number>>({});
+  const [aviso, setAviso] = useState<AvisoTerreno | null>(null);
+  const [guardando, setGuardando] = useState<string | null>(null);
+  // Diferencia entre el reloj del servidor y el del navegador.
+  const [clockOffset, setClockOffset] = useState(0);
   const [now, setNow] = useState(0);
-
-  useEffect(() => {
-    if (Object.keys(visitaEndTimes).length === 0) return;
-    const iv = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(iv);
-  }, [visitaEndTimes]);
+  const refreshing = useRef(false);
 
   const refresh = useCallback(async () => {
-    const fresh = await fetchProyectos();
-    if (fresh) setProjects(fresh);
+    if (refreshing.current) return;
+    refreshing.current = true;
+    const inv = await fetchInventario();
+    refreshing.current = false;
+    if (!inv) return;
+    setProjects(inv.proyectos);
+    setClockOffset(Date.parse(inv.serverNow) - Date.now());
   }, []);
 
-  const applyLocalEstado = useCallback(
-    (proyectoId: string, id_terreno: string, estado: TerrenoEstado) => {
+  // Ajusta el reloj con el valor inicial del servidor.
+  useEffect(() => {
+    const t = setTimeout(() => setClockOffset(Date.parse(initial.serverNow) - Date.now()), 0);
+    return () => clearTimeout(t);
+  }, [initial.serverNow]);
+
+  // Refresco periódico solo con la pestaña visible, y uno inmediato al volver.
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (timer === null) timer = setInterval(() => void refresh(), REFRESH_MS);
+    };
+    const stop = () => {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refresh();
+        start();
+      } else {
+        stop();
+      }
+    };
+    if (document.visibilityState === 'visible') start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [refresh]);
+
+  /** Fin de cada visita activa, en hora del navegador. */
+  const visitaEndTimes = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const p of projects) {
+      for (const t of p.terrenos) {
+        if (t.estado === 'en_visita' && t.visita_expira_at) {
+          out[terrenoKey(p.id, t.id_terreno)] = Date.parse(t.visita_expira_at) - clockOffset;
+        }
+      }
+    }
+    return out;
+  }, [projects, clockOffset]);
+
+  // Reloj de las cuentas regresivas; al vencer una visita se pide el inventario
+  // y el servidor la libera.
+  useEffect(() => {
+    const ends = Object.values(visitaEndTimes);
+    if (ends.length === 0) return;
+    const iv = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (ends.some((end) => end <= t)) void refresh();
+    }, 1_000);
+    return () => clearInterval(iv);
+  }, [visitaEndTimes, refresh]);
+
+  const applyTerreno = useCallback(
+    (
+      proyectoId: string,
+      id_terreno: string,
+      patch: { estado: TerrenoEstado; visita_expira_at: string | null }
+    ) => {
       setProjects((prev) =>
         prev.map((pr) =>
           pr.id === proyectoId
             ? {
                 ...pr,
                 terrenos: pr.terrenos.map((t) =>
-                  t.id_terreno === id_terreno ? { ...t, estado } : t
+                  t.id_terreno === id_terreno ? { ...t, ...patch } : t
                 ),
               }
             : pr
@@ -74,103 +130,53 @@ export function useProjects(initialProjects: Proyecto[], visitaTimeoutMin: numbe
     []
   );
 
-  // Timers y cuentas regresivas se indexan por proyecto:terreno.
-  const clearVisitaTimer = useCallback((proyectoId: string, id_terreno: string) => {
-    const key = estadoKey(proyectoId, id_terreno);
-    const existing = timersRef.current.get(key);
-    if (existing) {
-      clearTimeout(existing);
-      timersRef.current.delete(key);
-    }
-    setVisitaEndTimes((prev) => {
-      if (!(key in prev)) return prev;
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-    const visitas = loadVisitas();
-    if (key in visitas) {
-      delete visitas[key];
-      saveVisitas(visitas);
-    }
-  }, []);
-
-  const setEstado = useCallback(
-    async (proyectoId: string, id_terreno: string, estado: TerrenoEstado) => {
-      applyLocalEstado(proyectoId, id_terreno, estado);
-      const ok = await patchEstado(proyectoId, id_terreno, estado);
-      if (!ok) await refresh();
-      return ok;
-    },
-    [applyLocalEstado, refresh]
-  );
-
-  const releaseVisita = useCallback(
-    (proyectoId: string, id_terreno: string) => {
-      clearVisitaTimer(proyectoId, id_terreno);
-      void setEstado(proyectoId, id_terreno, 'libre');
-    },
-    [clearVisitaTimer, setEstado]
-  );
-
-  const scheduleVisita = useCallback(
-    (proyectoId: string, id_terreno: string, endAt: number) => {
-      const key = estadoKey(proyectoId, id_terreno);
-      setVisitaEndTimes((prev) => ({ ...prev, [key]: endAt }));
-      const timer = setTimeout(
-        () => releaseVisita(proyectoId, id_terreno),
-        Math.max(0, endAt - Date.now())
-      );
-      timersRef.current.set(key, timer);
-    },
-    [releaseVisita]
-  );
-
   const updateTerrenoEstado = useCallback(
-    (id_terreno: string, estado: TerrenoEstado) => {
+    async (id_terreno: string, estado: TerrenoEstado) => {
       const proyectoId = selectedProjectId;
-      if (!proyectoId) return;
-      clearVisitaTimer(proyectoId, id_terreno);
-      void setEstado(proyectoId, id_terreno, estado);
+      const terreno = projects
+        .find((p) => p.id === proyectoId)
+        ?.terrenos.find((t) => t.id_terreno === id_terreno);
+      if (!terreno || terreno.estado === estado) return;
 
-      if (estado === 'en_visita' && visitaTimeoutMs > 0) {
-        const endAt = Date.now() + visitaTimeoutMs;
-        const visitas = loadVisitas();
-        visitas[estadoKey(proyectoId, id_terreno)] = endAt;
-        saveVisitas(visitas);
-        scheduleVisita(proyectoId, id_terreno, endAt);
+      const key = terrenoKey(proyectoId, id_terreno);
+      setAviso(null);
+      setGuardando(key);
+      try {
+        const res = await fetch('/api/terrenos', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            proyecto_id: proyectoId,
+            id_terreno,
+            esperado: terreno.estado,
+            estado,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+
+        if (res.ok) {
+          applyTerreno(proyectoId, id_terreno, data);
+        } else if (res.status === 409 && data?.estado) {
+          applyTerreno(proyectoId, id_terreno, data);
+          setAviso({
+            key,
+            mensaje: `Otro vendedor se adelantó: ahora está "${ESTADO_LABEL[data.estado as TerrenoEstado]}".`,
+          });
+        } else if (res.status === 401) {
+          setAviso({ key, mensaje: 'Tu sesión expiró. Vuelve a entrar.' });
+          onSessionExpired();
+        } else {
+          setAviso({ key, mensaje: data?.error ?? 'No se pudo guardar el cambio.' });
+          void refresh();
+        }
+      } catch {
+        setAviso({ key, mensaje: 'Sin conexión: el cambio no se guardó.' });
+      } finally {
+        setGuardando(null);
       }
     },
-    [selectedProjectId, clearVisitaTimer, setEstado, visitaTimeoutMs, scheduleVisita]
+    [selectedProjectId, projects, applyTerreno, onSessionExpired, refresh]
   );
-
-  // Retoma las visitas que este navegador dejó corriendo.
-  useEffect(() => {
-    const nowTs = Date.now();
-    const pending = Object.entries(loadVisitas()).flatMap(([key, endAt]) => {
-      const sep = key.indexOf(':');
-      if (sep <= 0) return [];
-      return [{ proyectoId: key.slice(0, sep), idTerreno: key.slice(sep + 1), endAt }];
-    });
-    if (pending.length === 0) return;
-
-    const bootstrap = setTimeout(() => {
-      setNow(nowTs);
-      for (const v of pending) {
-        if (v.endAt <= nowTs) releaseVisita(v.proyectoId, v.idTerreno);
-        else scheduleVisita(v.proyectoId, v.idTerreno, v.endAt);
-      }
-    }, 0);
-    return () => clearTimeout(bootstrap);
-  }, [releaseVisita, scheduleVisita]);
-
-  useEffect(() => {
-    const timers = timersRef.current;
-    return () => {
-      timers.forEach((timer) => clearTimeout(timer));
-      timers.clear();
-    };
-  }, []);
 
   const currentProject = useMemo(
     () => projects.find((p) => p.id === selectedProjectId) ?? null,
@@ -185,6 +191,12 @@ export function useProjects(initialProjects: Proyecto[], visitaTimeoutMin: numbe
   const selectProject = useCallback((id: string) => {
     setSelectedProjectId(id);
     setSelectedTerrenoId(null);
+    setAviso(null);
+  }, []);
+
+  const selectTerreno = useCallback((id: string | null) => {
+    setSelectedTerrenoId(id);
+    setAviso(null);
   }, []);
 
   return {
@@ -194,8 +206,10 @@ export function useProjects(initialProjects: Proyecto[], visitaTimeoutMin: numbe
     selectedTerreno,
     selectedTerrenoId,
     now,
+    aviso,
+    guardando,
     setSelectedProjectId: selectProject,
-    setSelectedTerrenoId,
+    setSelectedTerrenoId: selectTerreno,
     updateTerrenoEstado,
     visitaEndTimes,
   };

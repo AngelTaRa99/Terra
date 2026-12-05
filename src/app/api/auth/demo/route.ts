@@ -40,11 +40,17 @@ export async function POST() {
       email: user.email,
       tenantId: tenant.id,
       rol: 'vendedor' as const,
+      sv: user.sessionVersion,
     };
     await setSession(session);
 
-    const { userId, ...rest } = session;
-    return NextResponse.json({ id: userId, ...rest });
+    return NextResponse.json({
+      id: session.userId,
+      nombre: session.nombre,
+      email: session.email,
+      tenantId: session.tenantId,
+      rol: session.rol,
+    });
   } catch (err) {
     console.error('[auth/demo]', err);
     return fail('No se pudo consultar la base de datos. Revisa DATABASE_URL y los logs.', 500);

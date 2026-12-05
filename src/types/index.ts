@@ -21,6 +21,8 @@ export interface Terreno {
   ubicacion: Coordenada[];
   precio_metro_cuadrado: number;
   estado: TerrenoEstado;
+  /** ISO 8601. Solo en visitas con caducidad; la fija el servidor. */
+  visita_expira_at: string | null;
 }
 
 export interface Proyecto {
@@ -29,4 +31,10 @@ export interface Proyecto {
   nombre: string;
   coordenadas_centro: Coordenada;
   terrenos: Terreno[];
+}
+
+/** Respuesta de GET /api/terrenos. serverNow permite calcular cuentas regresivas con el reloj del servidor. */
+export interface Inventario {
+  proyectos: Proyecto[];
+  serverNow: string;
 }
