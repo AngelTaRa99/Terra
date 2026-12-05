@@ -228,6 +228,39 @@ describe.skipIf(!HAS_DB)('repositorio Postgres (integración)', async () => {
     expect(u?.tenantId).toBe(ALPHA);
   });
 
+  describe('aviso en tiempo real (trigger con realtime.send simulado)', () => {
+    const conStub = async () =>
+      (await sql`SELECT to_regclass('realtime.test_messages') AS t`)[0].t !== null;
+
+    it('cada cambio de estado y cada visita vencida avisa al canal de su marca', async (ctx) => {
+      if (!(await conStub())) ctx.skip();
+      await resetAlt();
+      await sql`DELETE FROM realtime.test_messages`;
+
+      await repo.cambiarEstadoTerreno({ ...ALT(), esperado: 'libre', nuevo: 'en_visita', usuarioId: alphaUser });
+      await sql`UPDATE terrenos SET visita_expira_at = NOW() - INTERVAL '1 second'
+                 WHERE proyecto_id = ${alphaProyecto} AND clave = 'ALT-001'`;
+      await repo.getInventario(ALPHA);
+
+      const msgs = await sql<{ topic: string; event: string; private: boolean; payload: { clave: string; estado: string } }[]>`
+        SELECT topic, event, private, payload FROM realtime.test_messages ORDER BY id`;
+      expect(msgs.length).toBeGreaterThanOrEqual(2);
+      for (const m of msgs) {
+        expect(m).toMatchObject({ topic: `terra:inventario:${ALPHA}`, event: 'terreno', private: false });
+        expect(m.payload.clave).toBe('ALT-001');
+      }
+      expect(msgs[0].payload.estado).toBe('en_visita');
+      expect(msgs[msgs.length - 1].payload.estado).toBe('libre');
+    });
+
+    it('un cambio que no toca estado ni caducidad no avisa', async (ctx) => {
+      if (!(await conStub())) ctx.skip();
+      await sql`DELETE FROM realtime.test_messages`;
+      await sql`UPDATE terrenos SET precio_m2 = precio_m2 WHERE proyecto_id = ${alphaProyecto} AND clave = 'ALT-001'`;
+      expect((await sql`SELECT count(*)::int AS n FROM realtime.test_messages`)[0].n).toBe(0);
+    });
+  });
+
   describe('resolveTenantId', () => {
     it('resuelve por dominio', async () => {
       expect(await resolveTenantId({ host: 'beta.terra-saas.com:443', demoMode: false })).toBe(BETA);

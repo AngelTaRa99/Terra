@@ -12,7 +12,7 @@ A multi-tenant, white-label SaaS platform for real estate agencies to manage lot
 - **Seller access** — Signed HTTP-only session cookie + scrypt passwords. A seller can only sign in on their own tenant's domain, and can only change lots of their own tenant.
 - **Server-authoritative lot status** — Each change is a conditional `UPDATE` (the status the seller was looking at must still be current), so if another seller got there first the API answers `409` and the UI shows the current status. Every change and every automatic release is logged in `terreno_eventos`.
 - **Ownership of held lots** — A lot that is not free (on visit, reserved or sold) can only be changed by the seller who set that status or by an admin; other sellers get `409` with who holds it. Expired visits stop blocking.
-- **Visits that expire on the server** — `en_visita` stores `visita_expira_at` (from the tenant's `visita_timeout_min`). Expired visits are released lazily on the next read; no cron needed. The map refreshes every 15 s while the tab is visible.
+- **Visits that expire on the server** — `en_visita` stores `visita_expira_at` (from the tenant's `visita_timeout_min`). Expired visits are released lazily on the next read; no cron needed. The map updates instantly through Supabase Realtime (a trigger broadcasts each status change to the public channel `terra:inventario:<tenant>`; the browser then re-reads the inventory from the API). Polling every 15 s (60 s while live) remains as a fallback.
 - **Revocable sessions** — The session cookie carries `usuarios.session_version`; bumping it (`POST /api/auth/logout` with `{"todas": true}`) signs the user out everywhere.
 
 ## Tech Stack
@@ -69,6 +69,8 @@ src/
    `db:migrate` and `db:seed` are idempotent. Omit `NEXT_PUBLIC_DEMO=true` to skip the demo sellers.
 3. In Vercel, set `DATABASE_URL` (port 6543), `AUTH_SECRET`, `DEFAULT_TENANT_ID` and, for the public demo, `NEXT_PUBLIC_DEMO=true`. Redeploy.
 
+**Live map (optional).** After `npm run db:migrate`, the `terra_terreno_cambio` trigger broadcasts status changes. In Supabase → **Realtime → Settings**, keep **"Allow public access"** enabled (the inventory channel is public). Then set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel and redeploy. The legend shows **En vivo** when connected.
+
 The app connects with the database owner role, so RLS does not get in its way; the `anon` and `authenticated` roles have no access at all, so a leaked Supabase public key exposes nothing.
 
 ## Adding a New Tenant
@@ -124,5 +126,7 @@ To log in with the form instead, set `DEMO_PASSWORD` before running the seed.
 | `DEFAULT_TENANT_ID`  | Tenant for unregistered hosts (localhost, Vercel previews). Empty = 404 |
 | `AUTH_SECRET`        | Secret used to sign session cookies (long random value in prod) |
 | `AUTH_COOKIE_SECURE` | Set `false` to test the production build over plain HTTP locally |
+| `NEXT_PUBLIC_SUPABASE_URL` | Optional. Supabase project URL, enables live map updates (build-time) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional. Supabase public anon/publishable key (never the service role key) |
 | `NEXT_PUBLIC_DEMO`   | `true` enables **Modo demo**, the brand selector and demo sellers in the seed (build-time) |
 | `DEMO_PASSWORD`      | Optional password for the seeded demo sellers; random if empty |

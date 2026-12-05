@@ -5,6 +5,7 @@ import { MapContainer } from '@/components/MapContainer';
 import { TerrainSidebar } from '@/components/TerrainSidebar';
 import { useProjects } from '@/hooks/useProjects';
 import { useAuth } from '@/hooks/useAuth';
+import { useTenant } from '@/lib/TenantProvider';
 import { Inventario, TERRENO_ESTADOS } from '@/types';
 import { terrenoKey } from '@/lib/terrenoKey';
 import { ESTADO_LABEL, ESTADO_LEGEND } from '@/lib/estadoStyles';
@@ -15,6 +16,7 @@ interface MapAppProps {
 
 export function MapApp({ initialInventario }: MapAppProps) {
   const { user, login, loginDemo, logout, clearUser } = useAuth();
+  const { tenant } = useTenant();
   const {
     projects,
     currentProject,
@@ -28,7 +30,8 @@ export function MapApp({ initialInventario }: MapAppProps) {
     visitaEndTimes,
     aviso,
     guardando,
-  } = useProjects(initialInventario, clearUser);
+    enVivo,
+  } = useProjects(initialInventario, tenant.id, clearUser);
   const selectedKey = selectedTerreno
     ? terrenoKey(selectedTerreno.proyecto_id, selectedTerreno.id_terreno)
     : null;
@@ -51,6 +54,11 @@ export function MapApp({ initialInventario }: MapAppProps) {
           selectedTerrenoId={selectedTerrenoId}
         />
         <div className="fixed bottom-3 left-3 z-50 flex max-w-[calc(100vw-1.5rem)] flex-wrap justify-start gap-x-4 gap-y-1.5 rounded-lg bg-white/90 px-3 py-2 text-xs text-gray-600 shadow-sm sm:bottom-4 sm:left-4 sm:max-w-none sm:gap-4 sm:px-4">
+          {enVivo && (
+            <span className="flex items-center gap-1 text-emerald-700" title="El mapa se actualiza en tiempo real">
+              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500" /> En vivo
+            </span>
+          )}
           {TERRENO_ESTADOS.map((estado) => (
             <span key={estado} className="flex items-center gap-1">
               <span className={`inline-block h-3 w-3 rounded-sm ${ESTADO_LEGEND[estado]}`} />

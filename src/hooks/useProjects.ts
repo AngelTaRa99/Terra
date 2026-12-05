@@ -4,8 +4,11 @@ import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { Inventario, Proyecto, TerrenoEstado } from '@/types';
 import { ESTADO_LABEL } from '@/lib/estadoStyles';
 import { terrenoKey } from '@/lib/terrenoKey';
+import { useInventarioEnVivo } from '@/hooks/useInventarioEnVivo';
 
+/** Sin tiempo real: refresco cada 15 s. Con tiempo real conectado solo es un respaldo. */
 const REFRESH_MS = 15_000;
+const REFRESH_EN_VIVO_MS = 60_000;
 
 export interface AvisoTerreno {
   key: string;
@@ -25,9 +28,14 @@ async function fetchInventario(): Promise<Inventario | null> {
 /**
  * Inventario del tenant. El servidor es la única fuente de verdad: decide la
  * caducidad de las visitas y rechaza (409) un cambio si otro vendedor se
- * adelantó. El cliente refresca cada 15 s mientras la pestaña está visible.
+ * adelantó. Con Supabase Realtime el mapa se actualiza al instante; el refresco
+ * periódico (15 s, o 60 s con tiempo real activo) queda como respaldo.
  */
-export function useProjects(initial: Inventario, onSessionExpired: () => void) {
+export function useProjects(
+  initial: Inventario,
+  tenantId: string,
+  onSessionExpired: () => void
+) {
   const [projects, setProjects] = useState<Proyecto[]>(initial.proyectos);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     initial.proyectos[0]?.id ?? ''
@@ -56,11 +64,14 @@ export function useProjects(initial: Inventario, onSessionExpired: () => void) {
     return () => clearTimeout(t);
   }, [initial.serverNow]);
 
+  const enVivo = useInventarioEnVivo(tenantId, refresh);
+  const intervalo = enVivo ? REFRESH_EN_VIVO_MS : REFRESH_MS;
+
   // Refresco periódico solo con la pestaña visible, y uno inmediato al volver.
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
     const start = () => {
-      if (timer === null) timer = setInterval(() => void refresh(), REFRESH_MS);
+      if (timer === null) timer = setInterval(() => void refresh(), intervalo);
     };
     const stop = () => {
       if (timer !== null) clearInterval(timer);
@@ -80,7 +91,7 @@ export function useProjects(initial: Inventario, onSessionExpired: () => void) {
       stop();
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [refresh]);
+  }, [refresh, intervalo]);
 
   /** Fin de cada visita activa, en hora del navegador. */
   const visitaEndTimes = useMemo(() => {
@@ -211,6 +222,7 @@ export function useProjects(initial: Inventario, onSessionExpired: () => void) {
     now,
     aviso,
     guardando,
+    enVivo,
     setSelectedProjectId: selectProject,
     setSelectedTerrenoId: selectTerreno,
     updateTerrenoEstado,
