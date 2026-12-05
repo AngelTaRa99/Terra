@@ -41,6 +41,8 @@ jobs:
         run: npm run lint
       - name: Typecheck
         run: npm run typecheck
+      - name: Simular realtime.send de Supabase (para probar el trigger)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f test/sql/realtime-stub.sql
       - name: Migraciones y seed
         run: npm run db:setup
       - name: Tests (unitarias e integración)
