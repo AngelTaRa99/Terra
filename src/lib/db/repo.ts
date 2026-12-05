@@ -163,6 +163,7 @@ export async function listProyectosPublicados(
 export type CambioEstadoResultado =
   | { tipo: 'ok'; estado: TerrenoEstado; visita_expira_at: string | null }
   | { tipo: 'conflicto'; estado: TerrenoEstado; visita_expira_at: string | null }
+  | { tipo: 'bloqueado'; estado: TerrenoEstado; visita_expira_at: string | null; responsable: string | null }
   | { tipo: 'no_encontrado' };
 
 /**
@@ -171,6 +172,11 @@ export type CambioEstadoResultado =
  * (`esperado`). Si otro vendedor se adelantó devuelve 'conflicto' con el estado
  * real. Un terreno de otro tenant se reporta como 'no_encontrado'.
  * La caducidad de la visita la calcula la base con el timeout del tenant.
+ *
+ * Regla de negocio: un terreno que no está libre (en visita, apartado o
+ * vendido) solo lo puede cambiar quien lo puso en ese estado o un admin. Si
+ * otro vendedor lo intenta devuelve 'bloqueado' con el nombre del responsable.
+ * Las visitas vencidas se liberan antes, así que dejan de bloquear.
  */
 export async function cambiarEstadoTerreno(params: {
   tenantId: string;
@@ -179,8 +185,9 @@ export async function cambiarEstadoTerreno(params: {
   esperado: TerrenoEstado;
   nuevo: TerrenoEstado;
   usuarioId: string;
+  esAdmin: boolean;
 }): Promise<CambioEstadoResultado> {
-  const { tenantId, proyectoId, clave, esperado, nuevo, usuarioId } = params;
+  const { tenantId, proyectoId, clave, esperado, nuevo, usuarioId, esAdmin } = params;
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
   return getSql().begin(async (tx) => {
@@ -198,6 +205,8 @@ export async function cambiarEstadoTerreno(params: {
        WHERE te.id = t.tenant_id
          AND t.tenant_id = ${tenantId} AND t.proyecto_id = ${proyectoId} AND t.clave = ${clave}
          AND t.estado = ${esperado}::terreno_estado
+         AND (t.estado = 'libre' OR t.actualizado_por IS NULL
+              OR t.actualizado_por = ${usuarioId} OR ${esAdmin}::boolean)
       RETURNING t.estado, t.visita_expira_at`;
 
     if (updated.length > 0) {
@@ -208,11 +217,16 @@ export async function cambiarEstadoTerreno(params: {
       return { tipo: 'ok', estado: updated[0].estado, visita_expira_at: iso(updated[0].visita_expira_at) };
     }
 
-    const [actual] = await tx<{ estado: TerrenoEstado; visita_expira_at: Date | null }[]>`
-      SELECT estado, visita_expira_at FROM terrenos
-       WHERE tenant_id = ${tenantId} AND proyecto_id = ${proyectoId} AND clave = ${clave}`;
+    const [actual] = await tx<
+      { estado: TerrenoEstado; visita_expira_at: Date | null; responsable: string | null }[]
+    >`
+      SELECT t.estado, t.visita_expira_at, u.nombre AS responsable
+        FROM terrenos t LEFT JOIN usuarios u ON u.id = t.actualizado_por
+       WHERE t.tenant_id = ${tenantId} AND t.proyecto_id = ${proyectoId} AND t.clave = ${clave}`;
     if (!actual) return { tipo: 'no_encontrado' };
-    return { tipo: 'conflicto', estado: actual.estado, visita_expira_at: iso(actual.visita_expira_at) };
+    const base = { estado: actual.estado, visita_expira_at: iso(actual.visita_expira_at) };
+    if (actual.estado !== esperado) return { tipo: 'conflicto', ...base };
+    return { tipo: 'bloqueado', ...base, responsable: actual.responsable };
   });
 }
 
@@ -275,4 +289,20 @@ export async function getUsuarioSesion(userId: string): Promise<{
 /** Invalida todas las sesiones abiertas del usuario. */
 export async function revocarSesiones(userId: string): Promise<void> {
   await getSql()`UPDATE usuarios SET session_version = session_version + 1 WHERE id = ${userId}`;
+}
+
+/**
+ * Solo modo demo: crea el vendedor de prueba si falta (contraseña aleatoria,
+ * nadie la conoce) y lo devuelve. Permite probar con dos vendedores sin seed.
+ */
+export async function asegurarUsuarioDemo(
+  tenantId: string,
+  demo: { nombre: string; email: string },
+  passwordHash: string
+): Promise<UsuarioAuth | null> {
+  await getSql()`
+    INSERT INTO usuarios (tenant_id, nombre, email, password_hash, rol)
+    VALUES (${tenantId}, ${demo.nombre}, ${demo.email}, ${passwordHash}, 'vendedor')
+    ON CONFLICT (email) DO NOTHING`;
+  return findUsuarioByEmail(demo.email);
 }

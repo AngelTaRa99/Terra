@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
-import { findUsuarioByEmail } from '@/lib/db/repo';
-import { setSession } from '@/lib/auth';
+import { randomBytes } from 'node:crypto';
+import { NextRequest, NextResponse } from 'next/server';
+import { asegurarUsuarioDemo } from '@/lib/db/repo';
+import { hashPassword, setSession } from '@/lib/auth';
 import { DEMO_USERS, isDemoMode } from '@/lib/demo';
 import { getRequestTenant } from '@/lib/tenant/server';
 
@@ -10,8 +11,9 @@ const fail = (error: string, status: number) => NextResponse.json({ error }, { s
  * Inicia sesión con el vendedor demo del tenant de la petición, sin que el
  * cliente conozca ninguna contraseña. Responde 404 si el modo demo está apagado.
  * Los mensajes de error dicen qué configurar: este endpoint solo existe en demo.
+ * Cuerpo opcional {"n": 1} para entrar como el segundo vendedor demo.
  */
-export async function POST() {
+export async function POST(request: NextRequest) {
   if (!isDemoMode()) return fail('No encontrado', 404);
 
   if (process.env.NODE_ENV === 'production' && !process.env.AUTH_SECRET) {
@@ -23,13 +25,19 @@ export async function POST() {
     if (!tenant) {
       return fail('No se identificó la marca de este dominio. Revisa DEFAULT_TENANT_ID.', 404);
     }
-    const demo = DEMO_USERS[tenant.id];
+    const body = await request.json().catch(() => null);
+    const n = body?.n === 1 ? 1 : 0;
+    const demo = DEMO_USERS[tenant.id]?.[n];
     if (!demo) return fail(`${tenant.nombre} no tiene vendedor demo.`, 404);
 
-    const user = await findUsuarioByEmail(demo.email);
+    const user = await asegurarUsuarioDemo(
+      tenant.id,
+      demo,
+      hashPassword(randomBytes(24).toString('hex'))
+    );
     if (!user || user.tenantId !== tenant.id || user.rol !== 'vendedor') {
       return fail(
-        `No existe el vendedor demo ${demo.email}. Corre "npm run db:seed" con NEXT_PUBLIC_DEMO=true.`,
+        `El correo ${demo.email} ya existe y no es un vendedor demo de ${tenant.nombre}.`,
         404
       );
     }

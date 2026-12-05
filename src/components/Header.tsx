@@ -13,7 +13,7 @@ interface HeaderProps {
   onProjectChange: (id: string) => void;
   user: AuthUser | null;
   onLogin: (email: string, password: string) => Promise<boolean>;
-  onDemoLogin: () => Promise<string | null>;
+  onDemoLogin: (n: 0 | 1) => Promise<string | null>;
   onLogout: () => void;
 }
 
@@ -52,10 +52,10 @@ export const Header = memo(function Header({
     }
   };
 
-  const handleDemoLogin = async () => {
+  const handleDemoLogin = async (n: 0 | 1) => {
     setError('');
     setBusy(true);
-    const err = await onDemoLogin();
+    const err = await onDemoLogin(n);
     setBusy(false);
     if (err) setError(`No se pudo iniciar el acceso demo: ${err}`);
     else setShowLogin(false);
@@ -205,15 +205,22 @@ export const Header = memo(function Header({
               </form>
               {demoEnabled && (
                 <>
-                  <button
-                    onClick={handleDemoLogin}
-                    disabled={busy}
-                    className="mt-3 w-full rounded-lg border border-gray-300 px-4 py-2.5 text-xs font-medium text-gray-600 hover:border-gray-400 disabled:opacity-50"
-                  >
-                    Modo demo
-                  </button>
+                  <p className="mt-4 text-center text-xs font-medium text-gray-500">Modo demo</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {([0, 1] as const).map((n) => (
+                      <button
+                        key={n}
+                        onClick={() => void handleDemoLogin(n)}
+                        disabled={busy}
+                        className="rounded-lg border border-gray-300 px-3 py-2.5 text-xs font-medium text-gray-600 hover:border-gray-400 disabled:opacity-50"
+                      >
+                        Vendedor {n + 1}
+                      </button>
+                    ))}
+                  </div>
                   <p className="mt-3 text-center text-xs text-gray-400">
-                    Entra como vendedor de prueba de {tenant.nombre}
+                    Vendedores de prueba de {tenant.nombre}. Usa uno distinto en cada navegador
+                    para probar dos vendedores a la vez.
                   </p>
                 </>
               )}

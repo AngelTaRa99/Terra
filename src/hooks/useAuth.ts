@@ -37,9 +37,13 @@ export function useAuth() {
   }, []);
 
   /** Devuelve null si entró, o el motivo del error para mostrarlo. */
-  const loginDemo = useCallback(async (): Promise<string | null> => {
+  const loginDemo = useCallback(async (n: 0 | 1 = 0): Promise<string | null> => {
     try {
-      const res = await fetch('/api/auth/demo', { method: 'POST' });
+      const res = await fetch('/api/auth/demo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ n }),
+      });
       const data = await res.json().catch(() => null);
       if (!res.ok) return data?.error ?? `Error ${res.status}`;
       if (data?.rol === 'vendedor' || data?.rol === 'admin') setUser(data as AuthUser);
