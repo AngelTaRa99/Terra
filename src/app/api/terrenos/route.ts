@@ -45,15 +45,29 @@ export async function PATCH(request: NextRequest) {
     esperado,
     nuevo: estado,
     usuarioId: session.userId,
+    esAdmin: session.rol === 'admin',
   });
 
   if (r.tipo === 'no_encontrado') {
     return NextResponse.json({ error: 'Terreno no encontrado' }, { status: 404 });
   }
+  if (r.tipo === 'bloqueado') {
+    const quien = r.responsable ?? 'otro vendedor';
+    return NextResponse.json(
+      {
+        error: `Lo tiene ${quien}. Solo esa persona o un administrador puede cambiarlo.`,
+        motivo: 'bloqueado',
+        estado: r.estado,
+        visita_expira_at: r.visita_expira_at,
+      },
+      { status: 409 }
+    );
+  }
   if (r.tipo === 'conflicto') {
     return NextResponse.json(
       {
         error: 'Otro vendedor cambió este terreno antes que tú.',
+        motivo: 'conflicto',
         estado: r.estado,
         visita_expira_at: r.visita_expira_at,
       },

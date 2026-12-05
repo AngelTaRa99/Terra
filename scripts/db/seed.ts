@@ -90,7 +90,9 @@ async function main() {
       if (isDemoMode()) {
         // Sin DEMO_PASSWORD la contraseña es aleatoria: solo funciona el botón "Modo demo".
         const pwHash = hashPassword(process.env.DEMO_PASSWORD || randomBytes(24).toString('hex'));
-        for (const [tenantId, u] of Object.entries(DEMO_USERS)) {
+        for (const [tenantId, u] of Object.entries(DEMO_USERS).flatMap(([t, us]) =>
+          us.map((x) => [t, x] as const)
+        )) {
           await tx`
             INSERT INTO usuarios (tenant_id, nombre, email, password_hash, rol)
             VALUES (${tenantId}, ${u.nombre}, ${u.email}, ${pwHash}, 'vendedor')

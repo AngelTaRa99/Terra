@@ -160,7 +160,10 @@ export function useProjects(initial: Inventario, onSessionExpired: () => void) {
           applyTerreno(proyectoId, id_terreno, data);
           setAviso({
             key,
-            mensaje: `Otro vendedor se adelantó: ahora está "${ESTADO_LABEL[data.estado as TerrenoEstado]}".`,
+            mensaje:
+              data.motivo === 'bloqueado'
+                ? data.error
+                : `Otro vendedor se adelantó: ahora está "${ESTADO_LABEL[data.estado as TerrenoEstado]}".`,
           });
         } else if (res.status === 401) {
           setAviso({ key, mensaje: 'Tu sesión expiró. Vuelve a entrar.' });

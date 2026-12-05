@@ -17,6 +17,7 @@ describe.skipIf(!HAS_DB)('repositorio Postgres (integración)', async () => {
   let alphaProyecto: string;
   let betaProyecto: string;
   let alphaUser: string;
+  let otroUser: string;
   let oculto: string;
 
   beforeAll(async () => {
@@ -28,6 +29,10 @@ describe.skipIf(!HAS_DB)('repositorio Postgres (integración)', async () => {
       INSERT INTO usuarios (tenant_id, nombre, email, password_hash, rol)
       VALUES (${ALPHA}, 'Prueba', 'prueba-integracion@alpha.test', 'x:y', 'vendedor')
       ON CONFLICT (email) DO UPDATE SET nombre = EXCLUDED.nombre RETURNING id`;
+    [{ id: otroUser }] = await sql<{ id: string }[]>`
+      INSERT INTO usuarios (tenant_id, nombre, email, password_hash, rol)
+      VALUES (${ALPHA}, 'Otra Vendedora', 'prueba-integracion-2@alpha.test', 'x:y', 'vendedor')
+      ON CONFLICT (email) DO UPDATE SET nombre = EXCLUDED.nombre RETURNING id`;
     [{ id: oculto }] = await sql<{ id: string }[]>`
       INSERT INTO proyectos (tenant_id, slug, nombre, centro, publicado)
       VALUES (${ALPHA}, 'borrador-prueba', 'Borrador', '{"lat":0,"lng":0}', false)
@@ -38,7 +43,8 @@ describe.skipIf(!HAS_DB)('repositorio Postgres (integración)', async () => {
     await resetAlt();
     await sql`DELETE FROM terreno_eventos WHERE usuario_id = ${alphaUser}`;
     await sql`DELETE FROM proyectos WHERE id = ${oculto}`;
-    await sql`DELETE FROM usuarios WHERE id = ${alphaUser}`;
+    await sql`DELETE FROM terreno_eventos WHERE usuario_id = ${otroUser}`;
+    await sql`DELETE FROM usuarios WHERE id IN (${alphaUser}, ${otroUser})`;
     await sql.end();
   });
 
@@ -61,7 +67,7 @@ describe.skipIf(!HAS_DB)('repositorio Postgres (integración)', async () => {
     expect(t.medidas_lados.every((m) => typeof m === 'number' && m > 0)).toBe(true);
   });
 
-  const ALT = () => ({ tenantId: ALPHA, proyectoId: alphaProyecto, clave: 'ALT-001' });
+  const ALT = () => ({ tenantId: ALPHA, proyectoId: alphaProyecto, clave: 'ALT-001', esAdmin: false });
   const resetAlt = () =>
     sql`UPDATE terrenos SET estado = 'libre', visita_expira_at = NULL, actualizado_por = NULL
          WHERE proyecto_id = ${alphaProyecto} AND clave = 'ALT-001'`;
@@ -126,6 +132,56 @@ describe.skipIf(!HAS_DB)('repositorio Postgres (integración)', async () => {
     ]);
   });
 
+  it('otro vendedor no puede cambiar un terreno en visita aunque reintente con el estado correcto', async () => {
+    await resetAlt();
+    const visita = await repo.cambiarEstadoTerreno({ ...ALT(), esperado: 'libre', nuevo: 'en_visita', usuarioId: alphaUser });
+    expect(visita.tipo).toBe('ok');
+
+    // Primer intento con el estado viejo: conflicto. Reintento ya sabiendo que está en visita: bloqueado.
+    const primero = await repo.cambiarEstadoTerreno({ ...ALT(), esperado: 'libre', nuevo: 'apartado', usuarioId: otroUser });
+    expect(primero).toMatchObject({ tipo: 'conflicto', estado: 'en_visita' });
+    for (const nuevo of ['apartado', 'vendido', 'libre'] as const) {
+      const r = await repo.cambiarEstadoTerreno({ ...ALT(), esperado: 'en_visita', nuevo, usuarioId: otroUser });
+      expect(r).toMatchObject({ tipo: 'bloqueado', estado: 'en_visita', responsable: 'Prueba' });
+    }
+    const [row] = await sql`SELECT estado, actualizado_por FROM terrenos
+                             WHERE proyecto_id = ${alphaProyecto} AND clave = 'ALT-001'`;
+    expect(row).toMatchObject({ estado: 'en_visita', actualizado_por: alphaUser });
+  });
+
+  it('quien tiene la visita sí puede cambiarla, y un admin también', async () => {
+    await resetAlt();
+    await repo.cambiarEstadoTerreno({ ...ALT(), esperado: 'libre', nuevo: 'en_visita', usuarioId: alphaUser });
+    const propio = await repo.cambiarEstadoTerreno({ ...ALT(), esperado: 'en_visita', nuevo: 'apartado', usuarioId: alphaUser });
+    expect(propio.tipo).toBe('ok');
+    const otro = await repo.cambiarEstadoTerreno({ ...ALT(), esperado: 'apartado', nuevo: 'libre', usuarioId: otroUser });
+    expect(otro.tipo).toBe('bloqueado');
+    const admin = await repo.cambiarEstadoTerreno({
+      ...ALT(),
+      esAdmin: true,
+      esperado: 'apartado',
+      nuevo: 'libre',
+      usuarioId: otroUser,
+    });
+    expect(admin.tipo).toBe('ok');
+  });
+
+  it('un terreno sin responsable (cargado del KML) lo puede cambiar cualquier vendedor', async () => {
+    await sql`UPDATE terrenos SET estado = 'apartado', actualizado_por = NULL
+               WHERE proyecto_id = ${alphaProyecto} AND clave = 'ALT-001'`;
+    const r = await repo.cambiarEstadoTerreno({ ...ALT(), esperado: 'apartado', nuevo: 'libre', usuarioId: otroUser });
+    expect(r.tipo).toBe('ok');
+  });
+
+  it('una visita vencida deja de bloquear', async () => {
+    await resetAlt();
+    await repo.cambiarEstadoTerreno({ ...ALT(), esperado: 'libre', nuevo: 'en_visita', usuarioId: alphaUser });
+    await sql`UPDATE terrenos SET visita_expira_at = NOW() - INTERVAL '1 second'
+               WHERE proyecto_id = ${alphaProyecto} AND clave = 'ALT-001'`;
+    const r = await repo.cambiarEstadoTerreno({ ...ALT(), esperado: 'libre', nuevo: 'apartado', usuarioId: otroUser });
+    expect(r.tipo).toBe('ok');
+  });
+
   it('una visita vencida se libera antes de aplicar un cambio', async () => {
     await sql`UPDATE terrenos SET estado = 'en_visita', visita_expira_at = NOW() - INTERVAL '1 second'
                WHERE proyecto_id = ${alphaProyecto} AND clave = 'ALT-001'`;
@@ -143,6 +199,7 @@ describe.skipIf(!HAS_DB)('repositorio Postgres (integración)', async () => {
       esperado: antes.estado,
       nuevo: 'vendido',
       usuarioId: alphaUser,
+      esAdmin: true,
     });
     expect(r).toEqual({ tipo: 'no_encontrado' });
     const [despues] = await sql`SELECT estado FROM terrenos

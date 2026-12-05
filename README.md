@@ -11,6 +11,7 @@ A multi-tenant, white-label SaaS platform for real estate agencies to manage lot
 - **KML/KMZ parsing** — The parser (server-side, `@xmldom/xmldom`, no external entities) computes area, perimeter and side lengths from the polygon geometry (closing point removed). Status and price per m² are read from the description when present. Uploading KMZ from an admin panel is planned (Sprint 4).
 - **Seller access** — Signed HTTP-only session cookie + scrypt passwords. A seller can only sign in on their own tenant's domain, and can only change lots of their own tenant.
 - **Server-authoritative lot status** — Each change is a conditional `UPDATE` (the status the seller was looking at must still be current), so if another seller got there first the API answers `409` and the UI shows the current status. Every change and every automatic release is logged in `terreno_eventos`.
+- **Ownership of held lots** — A lot that is not free (on visit, reserved or sold) can only be changed by the seller who set that status or by an admin; other sellers get `409` with who holds it. Expired visits stop blocking.
 - **Visits that expire on the server** — `en_visita` stores `visita_expira_at` (from the tenant's `visita_timeout_min`). Expired visits are released lazily on the next read; no cron needed. The map refreshes every 15 s while the tab is visible.
 - **Revocable sessions** — The session cookie carries `usuarios.session_version`; bumping it (`POST /api/auth/logout` with `{"todas": true}`) signs the user out everywhere.
 
@@ -105,12 +106,12 @@ npm run build
 
 ### Demo access
 
-With `NEXT_PUBLIC_DEMO=true`, click **Acceso vendedor**, then **Modo demo**. The server signs you in as the demo seller of the current brand; no password is shipped to the browser.
+With `NEXT_PUBLIC_DEMO=true`, click **Acceso vendedor**, then **Vendedor 1** or **Vendedor 2** under *Modo demo*. The server signs you in as that demo seller of the current brand (creating it if missing); no password is shipped to the browser. Use a different one in each browser to test two sellers at once.
 
 | Tenant                | Email                 |
 |-----------------------|-----------------------|
-| Inmobiliaria Alpha    | `vendedor@alpha.com`  |
-| Beta Bienes Raíces    | `vendedor@beta.com`   |
+| Inmobiliaria Alpha    | `vendedor@alpha.com`, `vendedor2@alpha.com` |
+| Beta Bienes Raíces    | `vendedor@beta.com`, `vendedor2@beta.com`   |
 
 To log in with the form instead, set `DEMO_PASSWORD` before running the seed.
 
