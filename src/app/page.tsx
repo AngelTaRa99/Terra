@@ -1,16 +1,13 @@
 import { MapApp } from '@/components/MapApp';
 import { getRequestTenant } from '@/lib/tenant/server';
-import { listProyectosPublicados } from '@/lib/db/repo';
+import { getInventario } from '@/lib/db/repo';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Home() {
   const tenant = await getRequestTenant();
-  const proyectos = tenant ? await listProyectosPublicados(tenant.id) : [];
-  return (
-    <MapApp
-      initialProjects={proyectos}
-      visitaTimeoutMin={tenant?.visitaTimeoutMin ?? 30}
-    />
-  );
+  const inventario = tenant
+    ? await getInventario(tenant.id)
+    : { proyectos: [], serverNow: new Date().toISOString() };
+  return <MapApp initialInventario={inventario} />;
 }

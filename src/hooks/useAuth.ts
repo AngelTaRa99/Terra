@@ -56,5 +56,8 @@ export function useAuth() {
     setUser(null);
   }, []);
 
-  return { user, loading, login, loginDemo, logout };
+  /** La sesión dejó de valer en el servidor (p. ej. revocada): solo limpia la UI. */
+  const clearUser = useCallback(() => setUser(null), []);
+
+  return { user, loading, login, loginDemo, logout, clearUser };
 }

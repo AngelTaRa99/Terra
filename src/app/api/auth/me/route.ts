@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
+import { clearSession } from '@/lib/auth';
+import { getValidSession } from '@/lib/session';
 
 export async function GET() {
-  const session = await getSession();
+  const session = await getValidSession();
   if (!session) {
+    await clearSession();
     return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
   }
   return NextResponse.json({

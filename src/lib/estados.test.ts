@@ -1,8 +1,7 @@
-// @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { TERRENO_ESTADOS } from '@/types';
 import { ESTADO_BADGE, ESTADO_LEGEND, ESTADO_MAP_STYLE, ESTADO_MARKER } from './estadoStyles';
-import { estadoKey, loadVisitas, saveVisitas } from './estadosStore';
+import { terrenoKey } from './terrenoKey';
 
 describe('paleta de estados', () => {
   it('cada estado tiene un color de mapa distinto', () => {
@@ -20,17 +19,8 @@ describe('paleta de estados', () => {
   });
 });
 
-describe('visitas por proyecto', () => {
-  beforeEach(() => window.localStorage.clear());
-
+describe('terrenoKey', () => {
   it('la misma clave de terreno en dos proyectos no choca', () => {
-    expect(estadoKey('proj-001', 'L-01')).not.toBe(estadoKey('proj-002', 'L-01'));
-    saveVisitas({ [estadoKey('proj-001', 'L-01')]: 1, [estadoKey('proj-002', 'L-01')]: 2 });
-    expect(Object.keys(loadVisitas())).toHaveLength(2);
-  });
-
-  it('tolera localStorage corrupto', () => {
-    window.localStorage.setItem('terra:visitas:v1', '{no json');
-    expect(loadVisitas()).toEqual({});
+    expect(terrenoKey('proj-001', 'L-01')).not.toBe(terrenoKey('proj-002', 'L-01'));
   });
 });

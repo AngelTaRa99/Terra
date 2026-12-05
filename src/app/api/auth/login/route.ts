@@ -50,9 +50,15 @@ export async function POST(request: NextRequest) {
     email: user.email,
     tenantId: tenant.id,
     rol: user.rol as SessionRol,
+    sv: user.sessionVersion,
   };
   await setSession(session);
 
-  const { userId, ...rest } = session;
-  return NextResponse.json({ id: userId, ...rest });
+    return NextResponse.json({
+    id: session.userId,
+    nombre: session.nombre,
+    email: session.email,
+    tenantId: session.tenantId,
+    rol: session.rol,
+  });
 }
