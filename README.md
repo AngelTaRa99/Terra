@@ -13,6 +13,7 @@ A multi-tenant, white-label SaaS platform for real estate agencies to manage lot
 - **Server-authoritative lot status** — Each change is a conditional `UPDATE` (the status the seller was looking at must still be current), so if another seller got there first the API answers `409` and the UI shows the current status. Every change and every automatic release is logged in `terreno_eventos`.
 - **Ownership of held lots** — A lot that is not free (on visit, reserved or sold) can only be changed by the seller who set that status or by an admin; other sellers get `409` with who holds it. Expired visits stop blocking.
 - **Visits that expire on the server** — `en_visita` stores `visita_expira_at` (from the tenant's `visita_timeout_min`). Expired visits are released lazily on the next read; no cron needed. The map updates instantly through Supabase Realtime (a trigger broadcasts each status change to the public channel `terra:inventario:<tenant>`; the browser then re-reads the inventory from the API). Polling every 15 s (60 s while live) remains as a fallback.
+- **Leads with per-brand distribution** — The public contact form (`POST /api/leads`: zod validation, honeypot field, per-IP limit in memory and in the database via a salted IP hash) stores the lead and offers a WhatsApp button (`wa.me`) when the brand has a number. Each brand's admin picks how new leads are distributed in **/prospectos**: *automático* (round-robin to the active seller who has gone longest without one), *manual* (a pool only the admin sees; the admin assigns) or *bolsa* (a pool open to all sellers; the first to click **Tomar** keeps it). In every mode, a lead about a lot that a seller has on visit or reserved goes straight to that seller. Optional email notification through Resend.
 - **Revocable sessions** — The session cookie carries `usuarios.session_version`; bumping it (`POST /api/auth/logout` with `{"todas": true}`) signs the user out everywhere.
 
 ## Tech Stack
@@ -78,10 +79,11 @@ The app connects with the database owner role, so RLS does not get in its way; t
 Until the superadmin panel exists (Sprint 5), insert a row:
 
 ```sql
-INSERT INTO tenants (id, nombre, dominio, tema, logo_url, email_contacto)
+INSERT INTO tenants (id, nombre, dominio, tema, logo_url, email_contacto, whatsapp)
 VALUES ('nueva-agencia', 'Nueva Agencia', 'nueva.terra-saas.com',
         '{"primary":"#0f766e","secondary":"#0369a1","accent":"#ca8a04","mapBackground":"#f8fafc"}',
-        '/logos/nueva-logo.svg', 'ventas@nueva-agencia.com');
+        '/logos/nueva-logo.svg', 'ventas@nueva-agencia.com', '528112345678');
+-- whatsapp: digits with country code (Mexico: 52 + 10 digits); NULL hides the button.
 ```
 
 Point the domain to Vercel and it will be served with that brand. No code changes.
@@ -108,12 +110,14 @@ npm run build
 
 ### Demo access
 
-With `NEXT_PUBLIC_DEMO=true`, click **Acceso vendedor**, then **Vendedor 1** or **Vendedor 2** under *Modo demo*. The server signs you in as that demo seller of the current brand (creating it if missing); no password is shipped to the browser. Use a different one in each browser to test two sellers at once.
+With `NEXT_PUBLIC_DEMO=true`, click **Acceso vendedor**, then **Vendedor 1**, **Vendedor 2** or **Admin** under *Modo demo*. The server signs you in as that demo user of the current brand (creating it if missing); no password is shipped to the browser. Use a different one in each browser to test several users at once.
 
-| Tenant                | Email                 |
-|-----------------------|-----------------------|
-| Inmobiliaria Alpha    | `vendedor@alpha.com`, `vendedor2@alpha.com` |
-| Beta Bienes Raíces    | `vendedor@beta.com`, `vendedor2@beta.com`   |
+| Tenant                | Sellers               | Admin |
+|-----------------------|-----------------------|-------|
+| Inmobiliaria Alpha    | `vendedor@alpha.com`, `vendedor2@alpha.com` | `admin.demo@alpha.com` |
+| Beta Bienes Raíces    | `vendedor@beta.com`, `vendedor2@beta.com`   | `admin.demo@beta.com` |
+
+Demo mode lets anyone sign in as a seller or admin of the demo brands, so they can read the leads in **/prospectos**. Turn it off before real customers use the form.
 
 To log in with the form instead, set `DEMO_PASSWORD` before running the seed.
 
@@ -130,3 +134,5 @@ To log in with the form instead, set `DEMO_PASSWORD` before running the seed.
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional. Supabase public anon/publishable key (never the service role key) |
 | `NEXT_PUBLIC_DEMO`   | `true` enables **Modo demo**, the brand selector and demo sellers in the seed (build-time) |
 | `DEMO_PASSWORD`      | Optional password for the seeded demo sellers; random if empty |
+| `RESEND_API_KEY`     | Optional. Emails each new lead to the brand's `email_contacto` and to the assigned seller |
+| `RESEND_FROM`        | Optional sender, e.g. `Terra <avisos@tudominio.com>` (domain verified in Resend). Default `onboarding@resend.dev`, which only delivers to your own Resend account email |

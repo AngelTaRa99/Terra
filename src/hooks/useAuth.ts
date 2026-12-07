@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import type { DemoPerfil } from '@/lib/demo';
 
 export interface AuthUser {
   id: string;
@@ -37,7 +38,7 @@ export function useAuth() {
   }, []);
 
   /** Devuelve null si entró, o el motivo del error para mostrarlo. */
-  const loginDemo = useCallback(async (n: 0 | 1 = 0): Promise<string | null> => {
+  const loginDemo = useCallback(async (n: DemoPerfil = 0): Promise<string | null> => {
     try {
       const res = await fetch('/api/auth/demo', {
         method: 'POST',

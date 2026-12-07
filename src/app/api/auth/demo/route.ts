@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { asegurarUsuarioDemo } from '@/lib/db/repo';
+import { asegurarUsuarioDemo, findUsuarioByEmail } from '@/lib/db/repo';
+import { asegurarAdminDemo } from '@/lib/db/leads';
 import { hashPassword, setSession } from '@/lib/auth';
-import { DEMO_USERS, isDemoMode } from '@/lib/demo';
+import { DEMO_ADMINS, DEMO_USERS, isDemoMode } from '@/lib/demo';
 import { getRequestTenant } from '@/lib/tenant/server';
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -11,7 +12,8 @@ const fail = (error: string, status: number) => NextResponse.json({ error }, { s
  * Inicia sesión con el vendedor demo del tenant de la petición, sin que el
  * cliente conozca ninguna contraseña. Responde 404 si el modo demo está apagado.
  * Los mensajes de error dicen qué configurar: este endpoint solo existe en demo.
- * Cuerpo opcional {"n": 1} para entrar como el segundo vendedor demo.
+ * Cuerpo opcional {"n": 1} para entrar como el segundo vendedor demo, o
+ * {"n": "admin"} para entrar como el admin demo de la marca.
  */
 export async function POST(request: NextRequest) {
   if (!isDemoMode()) return fail('No encontrado', 404);
@@ -26,18 +28,23 @@ export async function POST(request: NextRequest) {
       return fail('No se identificó la marca de este dominio. Revisa DEFAULT_TENANT_ID.', 404);
     }
     const body = await request.json().catch(() => null);
+    const esAdmin = body?.n === 'admin';
     const n = body?.n === 1 ? 1 : 0;
-    const demo = DEMO_USERS[tenant.id]?.[n];
-    if (!demo) return fail(`${tenant.nombre} no tiene vendedor demo.`, 404);
+    const demo = esAdmin ? DEMO_ADMINS[tenant.id] : DEMO_USERS[tenant.id]?.[n];
+    const rol = esAdmin ? ('admin' as const) : ('vendedor' as const);
+    if (!demo) return fail(`${tenant.nombre} no tiene ${esAdmin ? 'admin' : 'vendedor'} demo.`, 404);
 
-    const user = await asegurarUsuarioDemo(
-      tenant.id,
-      demo,
-      hashPassword(randomBytes(24).toString('hex'))
-    );
-    if (!user || user.tenantId !== tenant.id || user.rol !== 'vendedor') {
+    const passwordHash = hashPassword(randomBytes(24).toString('hex'));
+    let user;
+    if (esAdmin) {
+      await asegurarAdminDemo(tenant.id, demo, passwordHash);
+      user = await findUsuarioByEmail(demo.email);
+    } else {
+      user = await asegurarUsuarioDemo(tenant.id, demo, passwordHash);
+    }
+    if (!user || user.tenantId !== tenant.id || user.rol !== rol) {
       return fail(
-        `El correo ${demo.email} ya existe y no es un vendedor demo de ${tenant.nombre}.`,
+        `El correo ${demo.email} ya existe y no es un ${rol} demo de ${tenant.nombre}.`,
         404
       );
     }
@@ -47,7 +54,7 @@ export async function POST(request: NextRequest) {
       nombre: user.nombre,
       email: user.email,
       tenantId: tenant.id,
-      rol: 'vendedor' as const,
+      rol,
       sv: user.sessionVersion,
     };
     await setSession(session);

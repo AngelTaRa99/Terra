@@ -5,7 +5,8 @@ import { useState, FormEvent, memo } from 'react';
 import Image from 'next/image';
 import { useTenant } from '@/lib/TenantProvider';
 import { AuthUser } from '@/hooks/useAuth';
-import { isDemoMode } from '@/lib/demo';
+import { DemoPerfil, isDemoMode } from '@/lib/demo';
+import Link from 'next/link';
 
 interface HeaderProps {
   projects: Proyecto[];
@@ -13,7 +14,7 @@ interface HeaderProps {
   onProjectChange: (id: string) => void;
   user: AuthUser | null;
   onLogin: (email: string, password: string) => Promise<boolean>;
-  onDemoLogin: (n: 0 | 1) => Promise<string | null>;
+  onDemoLogin: (n: DemoPerfil) => Promise<string | null>;
   onLogout: () => void;
 }
 
@@ -52,7 +53,7 @@ export const Header = memo(function Header({
     }
   };
 
-  const handleDemoLogin = async (n: 0 | 1) => {
+  const handleDemoLogin = async (n: DemoPerfil) => {
     setError('');
     setBusy(true);
     const err = await onDemoLogin(n);
@@ -137,7 +138,14 @@ export const Header = memo(function Header({
         )}
 
         {user ? (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <Link
+              href="/prospectos"
+              className="rounded-full border border-gray-300 bg-white px-3 py-2 text-xs font-medium shadow-sm hover:border-gray-400 hover:shadow-md transition-all sm:px-4"
+              style={{ color: 'var(--color-primary)' }}
+            >
+              Prospectos
+            </Link>
             <span className="hidden items-center gap-2 text-xs font-medium text-gray-700 sm:flex">
               <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
               {user.nombre}
@@ -206,21 +214,21 @@ export const Header = memo(function Header({
               {demoEnabled && (
                 <>
                   <p className="mt-4 text-center text-xs font-medium text-gray-500">Modo demo</p>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    {([0, 1] as const).map((n) => (
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    {([0, 1, 'admin'] as const).map((n) => (
                       <button
                         key={n}
                         onClick={() => void handleDemoLogin(n)}
                         disabled={busy}
-                        className="rounded-lg border border-gray-300 px-3 py-2.5 text-xs font-medium text-gray-600 hover:border-gray-400 disabled:opacity-50"
+                        className="rounded-lg border border-gray-300 px-2 py-2.5 text-xs font-medium text-gray-600 hover:border-gray-400 disabled:opacity-50"
                       >
-                        Vendedor {n + 1}
+                        {n === 'admin' ? 'Admin' : `Vendedor ${n + 1}`}
                       </button>
                     ))}
                   </div>
                   <p className="mt-3 text-center text-xs text-gray-400">
-                    Vendedores de prueba de {tenant.nombre}. Usa uno distinto en cada navegador
-                    para probar dos vendedores a la vez.
+                    Usuarios de prueba de {tenant.nombre}. Usa uno distinto en cada navegador
+                    para probar varios a la vez.
                   </p>
                 </>
               )}

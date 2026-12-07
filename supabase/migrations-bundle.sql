@@ -241,3 +241,50 @@ BEGIN
   VALUES ('20261205000000', 'realtime_inventario', ARRAY[v_sql]);
 END
 $run$;
+
+-- ============ 20261207000000_leads_reparto ============
+DO $run$
+DECLARE v_done boolean := false; v_sql text := $terra_m3$
+-- Terra · reparto de prospectos por marca (Sprint 3)
+-- Cada marca elige cómo llegan los prospectos del formulario público:
+--   automatico: se asignan por turnos al vendedor activo que lleva más tiempo
+--               sin recibir uno.
+--   manual:     quedan en una bolsa que solo ve el admin, que los asigna.
+--   bolsa:      quedan en una bolsa abierta; cualquier vendedor puede tomarlos.
+-- En todos los modos, si el prospecto pregunta por un terreno que un vendedor
+-- tiene en visita o apartado, se le asigna a ese vendedor.
+
+CREATE TYPE leads_reparto AS ENUM ('automatico', 'manual', 'bolsa');
+
+ALTER TABLE tenants ADD COLUMN leads_reparto leads_reparto NOT NULL DEFAULT 'manual';
+
+ALTER TABLE leads ADD COLUMN asignado_at TIMESTAMPTZ;
+UPDATE leads SET asignado_at = created_at WHERE asignado_a IS NOT NULL AND asignado_at IS NULL;
+
+-- Huella (hash) de la IP de origen: limita envíos por IP aunque el servidor
+-- corra en varias instancias. No guarda la IP en claro.
+ALTER TABLE leads ADD COLUMN origen_hash VARCHAR(64);
+CREATE INDEX idx_leads_origen ON leads (origen_hash, created_at DESC) WHERE origen_hash IS NOT NULL;
+
+CREATE INDEX idx_leads_asignado ON leads (tenant_id, asignado_a, created_at DESC);
+
+ALTER TABLE leads ENABLE ROW LEVEL SECURITY;
+
+$terra_m3$;
+BEGIN
+  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '20261207000000') THEN
+    RAISE NOTICE 'Migración 20261207000000_leads_reparto ya registrada, se omite';
+    RETURN;
+  END IF;
+  IF to_regclass('public.terra_migrations') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.terra_migrations WHERE version = ANY($1))' INTO v_done USING ARRAY['20261207000000_leads_reparto', '20261207000000_leads_reparto.sql'];
+  END IF;
+  IF v_done THEN
+    RAISE NOTICE 'Migración 20261207000000_leads_reparto ya aplicada con npm run migrate: solo se registra';
+  ELSE
+    EXECUTE v_sql;
+  END IF;
+  INSERT INTO supabase_migrations.schema_migrations (version, name, statements)
+  VALUES ('20261207000000', 'leads_reparto', ARRAY[v_sql]);
+END
+$run$;
