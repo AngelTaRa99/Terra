@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { pedir as pedirApi } from '@/lib/pedir';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BandejaLeads,
@@ -16,6 +17,8 @@ import {
 interface Props {
   inicial: BandejaLeads;
   usuario: { id: string; nombre: string; rol: 'admin' | 'vendedor' };
+  /** Dentro del panel /admin: sin encabezado propio ni enlace al mapa. */
+  embebido?: boolean;
 }
 
 type Filtro = 'mios' | 'bolsa' | 'sin_asignar' | 'todos';
@@ -29,22 +32,12 @@ const ESTADO_BADGE: Record<LeadEstado, string> = {
 
 const fecha = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
 
-async function pedir<T>(url: string, init?: RequestInit): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  try {
-    const res = await fetch(url, {
-      ...init,
-      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) return { ok: false, error: data?.error ?? `Error ${res.status}` };
-    return { ok: true, data: data as T };
-  } catch {
-    return { ok: false, error: 'Sin conexión con el servidor.' };
-  }
+function pedir<T>(url: string, init?: RequestInit) {
+  return pedirApi<T>(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
 }
 
 /** Bandeja de prospectos: el admin elige el modo de reparto y asigna; el vendedor atiende los suyos. */
-export function BandejaProspectos({ inicial, usuario }: Props) {
+export function BandejaProspectos({ inicial, usuario, embebido = false }: Props) {
   const esAdmin = usuario.rol === 'admin';
   const [bandeja, setBandeja] = useState<BandejaLeads>(inicial);
   const [filtro, setFiltro] = useState<Filtro>(esAdmin ? 'sin_asignar' : 'mios');
@@ -142,12 +135,14 @@ export function BandejaProspectos({ inicial, usuario }: Props) {
       ];
 
   return (
-    <main className="mx-auto max-w-4xl px-4 pb-16 pt-6 sm:px-6">
+    <main className={embebido ? '' : 'mx-auto max-w-4xl px-4 pb-16 pt-6 sm:px-6'}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <Link href="/" className="text-xs font-medium text-gray-500 hover:text-gray-700">
-            ← Volver al mapa
-          </Link>
+          {!embebido && (
+            <Link href="/" className="text-xs font-medium text-gray-500 hover:text-gray-700">
+              ← Volver al mapa
+            </Link>
+          )}
           <h1 className="mt-1 text-xl font-bold text-gray-800">Prospectos</h1>
           <p className="text-xs text-gray-500">
             {usuario.nombre} · {esAdmin ? 'Administrador' : 'Vendedor'}

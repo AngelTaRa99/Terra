@@ -139,17 +139,26 @@ export const Header = memo(function Header({
 
         {user ? (
           <div className="flex items-center gap-2 sm:gap-3">
+            {user.rol === 'admin' && (
+              <Link
+                href="/admin"
+                className="rounded-full px-3 py-2 text-xs font-medium text-white shadow-sm hover:opacity-90 sm:px-4"
+                style={{ backgroundColor: 'var(--color-primary)' }}
+              >
+                Panel
+              </Link>
+            )}
             <Link
-              href="/prospectos"
+              href={user.rol === 'admin' ? '/admin/prospectos' : '/prospectos'}
               className="rounded-full border border-gray-300 bg-white px-3 py-2 text-xs font-medium shadow-sm hover:border-gray-400 hover:shadow-md transition-all sm:px-4"
               style={{ color: 'var(--color-primary)' }}
             >
               Prospectos
             </Link>
-            <span className="hidden items-center gap-2 text-xs font-medium text-gray-700 sm:flex">
+            <Link href="/cuenta" title="Mi contraseña" className="hidden items-center gap-2 text-xs font-medium text-gray-700 hover:underline sm:flex">
               <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
               {user.nombre}
-            </span>
+            </Link>
             <button
               onClick={onLogout}
               className="rounded-full border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-600 shadow-sm hover:border-gray-400 hover:shadow-md transition-all sm:px-4"

@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "db:migrate": "tsx scripts/db/migrate.ts",
     "db:seed": "tsx scripts/db/seed.ts",
+    "db:admin": "tsx scripts/db/create-admin.ts",
     "db:setup": "npm run db:migrate && npm run db:seed"
   },
   "dependencies": {
