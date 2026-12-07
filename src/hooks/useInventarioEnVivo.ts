@@ -16,16 +16,32 @@ export function canalInventario(tenantId: string): string {
  * NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY no hace nada y la
  * app sigue con el refresco periódico.
  */
-export function useInventarioEnVivo(tenantId: string, onCambio: () => void): boolean {
+export function useInventarioEnVivo(
+  tenantId: string,
+  onCambio: () => void,
+  onEstado?: (texto: string) => void
+): boolean {
   const [conectado, setConectado] = useState(false);
   const onCambioRef = useRef(onCambio);
 
-  useEffect(() => {
-    onCambioRef.current = onCambio;
-  }, [onCambio]);
+  const onEstadoRef = useRef(onEstado);
 
   useEffect(() => {
-    if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !tenantId) return;
+    onCambioRef.current = onCambio;
+    onEstadoRef.current = onEstado;
+  }, [onCambio, onEstado]);
+
+  useEffect(() => {
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !tenantId) {
+      const faltan = [
+        !SUPABASE_URL && 'NEXT_PUBLIC_SUPABASE_URL',
+        !SUPABASE_ANON_KEY && 'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+        !tenantId && 'tenant',
+      ].filter(Boolean);
+      onEstadoRef.current?.(`sin configurar: falta ${faltan.join(', ')}`);
+      return;
+    }
+    onEstadoRef.current?.('conectando…');
     let cancelado = false;
     let limpiar: (() => void) | undefined;
     let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -42,8 +58,12 @@ export function useInventarioEnVivo(tenantId: string, onCambio: () => void): boo
           clearTimeout(debounce);
           debounce = setTimeout(() => onCambioRef.current(), 300);
         })
-        .subscribe((status) => {
-          if (!cancelado) setConectado(status === 'SUBSCRIBED');
+        .subscribe((status, err) => {
+          if (cancelado) return;
+          setConectado(status === 'SUBSCRIBED');
+          // Para diagnóstico en pantalla (?diag=1): estado, error y servidor (nunca la llave).
+          const host = new URL(SUPABASE_URL).host;
+          onEstadoRef.current?.(`${status}${err?.message ? ` · ${err.message}` : ''} · ${host}`);
         });
       limpiar = () => {
         void supabase.removeChannel(channel);

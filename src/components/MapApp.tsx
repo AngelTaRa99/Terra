@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Header } from '@/components/Header';
 import { MapContainer } from '@/components/MapContainer';
 import { TerrainSidebar } from '@/components/TerrainSidebar';
@@ -31,7 +32,14 @@ export function MapApp({ initialInventario }: MapAppProps) {
     aviso,
     guardando,
     enVivo,
+    diagEnVivo,
   } = useProjects(initialInventario, tenant.id, clearUser);
+  // ?diag=1 en la URL muestra el estado de la conexión en tiempo real (útil en el celular).
+  const [diagActivo, setDiagActivo] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setDiagActivo(new URLSearchParams(window.location.search).has('diag')), 0);
+    return () => clearTimeout(t);
+  }, []);
   const selectedKey = selectedTerreno
     ? terrenoKey(selectedTerreno.proyecto_id, selectedTerreno.id_terreno)
     : null;
@@ -57,6 +65,11 @@ export function MapApp({ initialInventario }: MapAppProps) {
           {enVivo && (
             <span className="flex items-center gap-1 text-emerald-700" title="El mapa se actualiza en tiempo real">
               <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500" /> En vivo
+            </span>
+          )}
+          {diagActivo && (
+            <span className="w-full break-all font-mono text-[10px] text-gray-500">
+              Tiempo real: {diagEnVivo || '…'}
             </span>
           )}
           {TERRENO_ESTADOS.map((estado) => (
