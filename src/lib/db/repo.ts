@@ -19,6 +19,8 @@ interface TenantRow {
   email_contacto: string;
   whatsapp: string | null;
   visita_timeout_min: number;
+  logo_version: number;
+  tiene_logo: boolean;
 }
 
 function toTenant(r: TenantRow): Tenant {
@@ -27,14 +29,16 @@ function toTenant(r: TenantRow): Tenant {
     nombre: r.nombre,
     dominio: r.dominio,
     tema: r.tema,
-    logoUrl: r.logo_url,
+    // Un logo subido desde /superadmin gana sobre logo_url; ?v= rompe la caché al cambiarlo.
+    logoUrl: r.tiene_logo ? `/api/logo/${r.id}?v=${r.logo_version}` : r.logo_url,
     emailContacto: r.email_contacto,
     whatsapp: r.whatsapp,
     visitaTimeoutMin: r.visita_timeout_min,
   };
 }
 
-const TENANT_COLS = 'id, nombre, dominio, tema, logo_url, email_contacto, whatsapp, visita_timeout_min';
+const TENANT_COLS =
+  'id, nombre, dominio, tema, logo_url, email_contacto, whatsapp, visita_timeout_min, logo_version, (logo_data IS NOT NULL) AS tiene_logo';
 
 export async function getTenantById(id: string): Promise<Tenant | null> {
   const sql = getSql();
@@ -254,8 +258,10 @@ export async function findUsuarioByEmail(email: string): Promise<UsuarioAuth | n
       session_version: number;
     }[]
   >`
-    SELECT id, tenant_id, nombre, email, rol, password_hash, session_version
-      FROM usuarios WHERE email = ${email.toLowerCase()} AND activo`;
+    SELECT u.id, u.tenant_id, u.nombre, u.email, u.rol, u.password_hash, u.session_version
+      FROM usuarios u LEFT JOIN tenants t ON t.id = u.tenant_id
+     WHERE u.email = ${email.toLowerCase()} AND u.activo
+       AND (u.tenant_id IS NULL OR t.activo)`;
   const r = rows[0];
   if (!r) return null;
   return {
@@ -269,7 +275,7 @@ export async function findUsuarioByEmail(email: string): Promise<UsuarioAuth | n
   };
 }
 
-/** Datos vigentes del usuario para validar una sesión (activo, rol, versión). */
+/** Datos vigentes del usuario para validar una sesión (activo, marca activa, rol, versión). */
 export async function getUsuarioSesion(userId: string): Promise<{
   tenantId: string | null;
   nombre: string;
@@ -279,7 +285,9 @@ export async function getUsuarioSesion(userId: string): Promise<{
   const rows = await getSql()<
     { tenant_id: string | null; nombre: string; rol: UsuarioRol; session_version: number }[]
   >`
-    SELECT tenant_id, nombre, rol, session_version FROM usuarios WHERE id = ${userId} AND activo`;
+    SELECT u.tenant_id, u.nombre, u.rol, u.session_version
+      FROM usuarios u LEFT JOIN tenants t ON t.id = u.tenant_id
+     WHERE u.id = ${userId} AND u.activo AND (u.tenant_id IS NULL OR t.activo)`;
   const r = rows[0];
   return r
     ? { tenantId: r.tenant_id, nombre: r.nombre, rol: r.rol, sessionVersion: r.session_version }
@@ -305,4 +313,12 @@ export async function asegurarUsuarioDemo(
     VALUES (${tenantId}, ${demo.nombre}, ${demo.email}, ${passwordHash}, 'vendedor')
     ON CONFLICT (email) DO NOTHING`;
   return findUsuarioByEmail(demo.email);
+}
+
+/** Logo subido de la marca (bytes y tipo), o null. Se sirve aunque la marca esté suspendida. */
+export async function getLogo(tenantId: string): Promise<{ data: Buffer; tipo: string; version: number } | null> {
+  const rows = await getSql()<{ logo_data: Buffer | null; logo_tipo: string | null; logo_version: number }[]>`
+    SELECT logo_data, logo_tipo, logo_version FROM tenants WHERE id = ${tenantId}`;
+  const r = rows[0];
+  return r?.logo_data && r.logo_tipo ? { data: r.logo_data, tipo: r.logo_tipo, version: r.logo_version } : null;
 }

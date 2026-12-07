@@ -1,7 +1,9 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { Terreno, TerrenoEstado } from '@/types';
 import { ContactForm } from './ContactForm';
+import { CotizacionForm } from './CotizacionForm';
 import { ESTADO_BADGE, ESTADO_LABEL } from '@/lib/estadoStyles';
 import { terrenoKey } from '@/lib/terrenoKey';
 import { TERRENO_ESTADOS } from '@/types';
@@ -35,20 +37,46 @@ export function TerrainSidebar({
   aviso = null,
   guardando = false,
 }: TerrainSidebarProps) {
+  const cerrarRef = useRef<HTMLButtonElement>(null);
+  // onClose llega como función nueva en cada render: se guarda en una ref para
+  // que el efecto solo corra al abrir otro terreno (si no, robaría el foco).
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+  const abiertoKey = terreno ? terrenoKey(terreno.proyecto_id, terreno.id_terreno) : null;
+
+  // Al abrir otro terreno, el foco va al botón de cerrar; Escape cierra la ficha.
+  useEffect(() => {
+    if (!abiertoKey) return;
+    cerrarRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [abiertoKey]);
 
   if (!terreno) return null;
   const visitaEnd = visitaEndTimes[terrenoKey(terreno.proyecto_id, terreno.id_terreno)];
 
   return (
-    <div className="absolute inset-y-0 right-0 z-30">
-      <div className="h-full w-[min(20rem,88vw)] overflow-y-auto border border-gray-200 bg-white p-4 shadow-xl rounded-l-xl md:w-80 md:p-6">
+    // En celular es una hoja inferior; desde md, un panel lateral.
+    <aside
+      aria-label={`Terreno ${terreno.id_terreno}`}
+      className="fixed inset-x-0 bottom-0 z-40 md:absolute md:inset-y-0 md:left-auto md:right-0 md:z-30"
+    >
+      <div className="max-h-[72vh] w-full overflow-y-auto rounded-t-2xl border border-gray-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl md:h-full md:max-h-none md:w-80 md:rounded-l-xl md:rounded-tr-none md:p-6 md:shadow-xl">
+        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-gray-300 md:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold" style={{ color: 'var(--color-primary)' }}>
             {terreno.id_terreno}
           </h2>
           <button
+            ref={cerrarRef}
             onClick={onClose}
-            className="rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+            aria-label="Cerrar ficha del terreno"
+            className="rounded-full p-1 text-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
           >
             <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -145,6 +173,12 @@ export function TerrainSidebar({
                 {aviso}
               </p>
             )}
+            <CotizacionForm
+              key={terrenoKey(terreno.proyecto_id, terreno.id_terreno)}
+              proyectoId={terreno.proyecto_id}
+              idTerreno={terreno.id_terreno}
+              vendido={terreno.estado === 'vendido'}
+            />
           </div>
         ) : (
           <ContactForm
@@ -154,6 +188,6 @@ export function TerrainSidebar({
           />
         )}
       </div>
-    </div>
+    </aside>
   );
 }

@@ -1,6 +1,14 @@
 /** Header interno con el tenant resuelto por src/proxy.ts. Nunca se confía en el del cliente. */
 export const TENANT_HEADER = 'x-terra-tenant';
 
+/** Header interno: la petición es de /superadmin (no depende de una marca). */
+export const ZONA_HEADER = 'x-terra-zona';
+
+/** Rutas de la plataforma que funcionan aunque el dominio no tenga marca (o esté suspendida). */
+export function esRutaDePlataforma(pathname: string): boolean {
+  return /^\/(superadmin|api\/superadmin|api\/logo)(\/|$)/.test(pathname);
+}
+
 /** Cookie del selector de marca; solo se respeta con NEXT_PUBLIC_DEMO=true. */
 export const DEMO_TENANT_COOKIE = 'terra_demo_tenant';
 

@@ -5,6 +5,9 @@ import { TenantProvider } from '@/lib/TenantProvider';
 import { getRequestTenant } from '@/lib/tenant/server';
 import { listTenantOptions } from '@/lib/db/repo';
 import { isDemoMode } from '@/lib/demo';
+import { headers } from 'next/headers';
+import { ZONA_HEADER } from '@/lib/tenant/host';
+import { TEMA_DEFAULT } from '@/lib/marcas';
 
 export async function generateMetadata(): Promise<Metadata> {
   const tenant = await getRequestTenant();
@@ -18,6 +21,20 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const tenant = await getRequestTenant();
+  if (!tenant && (await headers()).get(ZONA_HEADER) === 'superadmin') {
+    // /superadmin no depende de una marca: colores neutros de Terra.
+    const vars = {
+      '--color-primary': TEMA_DEFAULT.primary,
+      '--color-secondary': TEMA_DEFAULT.secondary,
+      '--color-accent': TEMA_DEFAULT.accent,
+      '--color-map-bg': TEMA_DEFAULT.mapBackground,
+    } as CSSProperties;
+    return (
+      <html lang="es" style={vars}>
+        <body className="min-h-screen" style={{ backgroundColor: 'var(--color-map-bg)' }}>{children}</body>
+      </html>
+    );
+  }
   if (!tenant) {
     // El proxy ya responde 404 a dominios sin tenant; esto cubre un tenant desactivado.
     return (

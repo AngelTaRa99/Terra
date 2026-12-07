@@ -119,15 +119,4 @@ export function resumirLista(xs: string[], max = 8): string {
   return xs.length <= max ? xs.join(', ') : `${xs.slice(0, max).join(', ')} y ${xs.length - max} más`;
 }
 
-/** "Lomas del Valle 2" -> "lomas-del-valle-2" (formato que exige la tabla proyectos). */
-export function slugDe(nombre: string): string {
-  const s = nombre
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 100)
-    .replace(/-+$/g, '');
-  return s || 'proyecto';
-}
+export { slugDe } from './slug';

@@ -71,6 +71,8 @@ export const Header = memo(function Header({
           alt={tenant.nombre}
           width={32}
           height={32}
+          // El logo subido se sirve desde /api/logo con ?v=; no pasa por el optimizador de imágenes.
+          unoptimized={tenant.logoUrl.startsWith('/api/logo/')}
           className="rounded-full object-cover"
           onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
         />

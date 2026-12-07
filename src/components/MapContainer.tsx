@@ -3,7 +3,7 @@
 import { Proyecto } from '@/types';
 import { useRef, useState, useCallback, memo } from 'react';
 import { centroid } from '@/lib/geo';
-import { ESTADO_MAP_STYLE, ESTADO_MARKER } from '@/lib/estadoStyles';
+import { ESTADO_LABEL, ESTADO_MAP_STYLE, ESTADO_MARKER } from '@/lib/estadoStyles';
 
 interface MapContainerProps {
   project: Proyecto | null;
@@ -155,6 +155,39 @@ export const MapContainer = memo(function MapContainer({
     applyTransform({ x: pt.x - wx * nextZoom, y: pt.y - wy * nextZoom }, nextZoom);
   };
 
+  /** Acerca o aleja manteniendo fijo el centro de la vista (botones y teclado). */
+  const zoomBy = (factor: number) => {
+    const currentZoom = zoomRef.current;
+    const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, currentZoom * factor));
+    const cx = SVG_W / 2;
+    const cy = SVG_H / 2;
+    const wx = (cx - panRef.current.x) / currentZoom;
+    const wy = (cy - panRef.current.y) / currentZoom;
+    applyTransform({ x: cx - wx * nextZoom, y: cy - wy * nextZoom }, nextZoom);
+  };
+  const panBy = (dx: number, dy: number) =>
+    applyTransform({ x: panRef.current.x + dx, y: panRef.current.y + dy }, zoomRef.current);
+  const resetView = () => applyTransform({ x: 0, y: 0 }, 1);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    const PASO = 40;
+    const acciones: Record<string, () => void> = {
+      ArrowLeft: () => panBy(PASO, 0),
+      ArrowRight: () => panBy(-PASO, 0),
+      ArrowUp: () => panBy(0, PASO),
+      ArrowDown: () => panBy(0, -PASO),
+      '+': () => zoomBy(1.25),
+      '=': () => zoomBy(1.25),
+      '-': () => zoomBy(0.8),
+      '0': resetView,
+    };
+    const accion = acciones[e.key];
+    if (accion && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      accion();
+    }
+  };
+
   const getTouchDist = (touches: React.TouchList) => {
     if (touches.length < 2) return 0;
     const dx = touches[0].clientX - touches[1].clientX;
@@ -243,7 +276,34 @@ export const MapContainer = memo(function MapContainer({
   };
 
   return (
-    <div className="h-full w-full" style={{ backgroundColor: 'var(--color-map-bg)', touchAction: 'none' }}>
+    <div
+      className="relative h-full w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset"
+      style={{ backgroundColor: 'var(--color-map-bg)', touchAction: 'none' }}
+      tabIndex={0}
+      role="application"
+      aria-label={`Mapa de ${project.nombre}. Flechas para mover, más y menos para acercar, 0 para centrar. Tab para recorrer los terrenos.`}
+      onKeyDown={handleKeyDown}
+    >
+      <div className="absolute left-3 top-3 z-10 flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-md">
+        {[
+          { label: 'Acercar', icono: 'M12 5v14M5 12h14', accion: () => zoomBy(1.25) },
+          { label: 'Alejar', icono: 'M5 12h14', accion: () => zoomBy(0.8) },
+          { label: 'Centrar mapa', icono: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', accion: resetView },
+        ].map((b) => (
+          <button
+            key={b.label}
+            type="button"
+            onClick={b.accion}
+            aria-label={b.label}
+            title={b.label}
+            className="flex h-10 w-10 items-center justify-center border-b border-gray-100 text-gray-600 last:border-b-0 hover:bg-gray-50 focus:outline-none focus-visible:bg-gray-100"
+          >
+            <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d={b.icono} />
+            </svg>
+          </button>
+        ))}
+      </div>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${SVG_W} ${SVG_H}`}
@@ -276,7 +336,18 @@ export const MapContainer = memo(function MapContainer({
                 key={t.id_terreno}
                 data-terreno-id={t.id_terreno}
                 onClick={() => onTerrenoClick(t.id_terreno)}
-                className="cursor-pointer"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onTerrenoClick(t.id_terreno);
+                  }
+                }}
+                tabIndex={0}
+                role="button"
+                aria-label={`Terreno ${t.id_terreno}, ${ESTADO_LABEL[t.estado]}`}
+                aria-pressed={isSelected}
+                className="terreno cursor-pointer"
               >
                 <title>{t.id_terreno}</title>
                 <polygon

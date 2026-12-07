@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveTenantId } from '@/lib/tenant/resolve';
-import { DEMO_TENANT_COOKIE, TENANT_HEADER } from '@/lib/tenant/host';
+import { DEMO_TENANT_COOKIE, esRutaDePlataforma, TENANT_HEADER, ZONA_HEADER } from '@/lib/tenant/host';
 import { isDemoMode } from '@/lib/demo';
 
 /**
@@ -10,6 +10,9 @@ import { isDemoMode } from '@/lib/demo';
 export async function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.delete(TENANT_HEADER);
+  headers.delete(ZONA_HEADER);
+  const plataforma = esRutaDePlataforma(request.nextUrl.pathname);
+  if (plataforma) headers.set(ZONA_HEADER, 'superadmin');
 
   const tenantId = await resolveTenantId({
     host: request.headers.get('host'),
@@ -18,6 +21,8 @@ export async function proxy(request: NextRequest) {
   });
 
   if (!tenantId) {
+    // /superadmin y el logo funcionan aunque el dominio no tenga marca activa.
+    if (plataforma) return NextResponse.next({ request: { headers } });
     return new NextResponse('Dominio no configurado', {
       status: 404,
       headers: { 'content-type': 'text/plain; charset=utf-8' },
