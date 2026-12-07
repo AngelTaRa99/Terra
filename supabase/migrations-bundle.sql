@@ -14,7 +14,7 @@ ALTER TABLE supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS name 
 
 -- ============ 20261204000000_init ============
 DO $run$
-DECLARE v_sql text := $terra_m1$
+DECLARE v_done boolean := false; v_sql text := $terra_m1$
 -- Terra · esquema inicial (Sprint 1)
 -- Aislamiento lógico por tenant_id. Todo acceso pasa por el servidor de Next.js
 -- (conexión Postgres directa); RLS queda activado sin políticas para que las
@@ -146,10 +146,17 @@ END $$;
 $terra_m1$;
 BEGIN
   IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '20261204000000') THEN
-    RAISE NOTICE 'Migración 20261204000000_init ya aplicada, se omite';
+    RAISE NOTICE 'Migración 20261204000000_init ya registrada, se omite';
     RETURN;
   END IF;
-  EXECUTE v_sql;
+  IF to_regclass('public.terra_migrations') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.terra_migrations WHERE version = ANY($1))' INTO v_done USING ARRAY['20261204000000_init', '20261204000000_init.sql'];
+  END IF;
+  IF v_done THEN
+    RAISE NOTICE 'Migración 20261204000000_init ya aplicada con npm run migrate: solo se registra';
+  ELSE
+    EXECUTE v_sql;
+  END IF;
   INSERT INTO supabase_migrations.schema_migrations (version, name, statements)
   VALUES ('20261204000000', 'init', ARRAY[v_sql]);
 END
@@ -157,7 +164,7 @@ $run$;
 
 -- ============ 20261205000000_realtime_inventario ============
 DO $run$
-DECLARE v_sql text := $terra_m2$
+DECLARE v_done boolean := false; v_sql text := $terra_m2$
 -- Terra · avisos en tiempo real del inventario (Supabase Realtime, Broadcast)
 -- Cada cambio de estado de un terreno (incluidas las visitas que vencen) envía
 -- un mensaje al canal público "terra:inventario:<tenant_id>". El mensaje solo
@@ -219,10 +226,17 @@ $mig$;
 $terra_m2$;
 BEGIN
   IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '20261205000000') THEN
-    RAISE NOTICE 'Migración 20261205000000_realtime_inventario ya aplicada, se omite';
+    RAISE NOTICE 'Migración 20261205000000_realtime_inventario ya registrada, se omite';
     RETURN;
   END IF;
-  EXECUTE v_sql;
+  IF to_regclass('public.terra_migrations') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.terra_migrations WHERE version = ANY($1))' INTO v_done USING ARRAY['20261205000000_realtime_inventario', '20261205000000_realtime_inventario.sql'];
+  END IF;
+  IF v_done THEN
+    RAISE NOTICE 'Migración 20261205000000_realtime_inventario ya aplicada con npm run migrate: solo se registra';
+  ELSE
+    EXECUTE v_sql;
+  END IF;
   INSERT INTO supabase_migrations.schema_migrations (version, name, statements)
   VALUES ('20261205000000', 'realtime_inventario', ARRAY[v_sql]);
 END
