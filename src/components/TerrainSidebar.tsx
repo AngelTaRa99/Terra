@@ -2,7 +2,6 @@
 
 import { Terreno, TerrenoEstado } from '@/types';
 import { ContactForm } from './ContactForm';
-import { useTenant } from '@/lib/TenantProvider';
 import { ESTADO_BADGE, ESTADO_LABEL } from '@/lib/estadoStyles';
 import { terrenoKey } from '@/lib/terrenoKey';
 import { TERRENO_ESTADOS } from '@/types';
@@ -36,7 +35,6 @@ export function TerrainSidebar({
   aviso = null,
   guardando = false,
 }: TerrainSidebarProps) {
-  const { tenant } = useTenant();
 
   if (!terreno) return null;
   const visitaEnd = visitaEndTimes[terrenoKey(terreno.proyecto_id, terreno.id_terreno)];
@@ -149,7 +147,11 @@ export function TerrainSidebar({
             )}
           </div>
         ) : (
-          <ContactForm contactEmail={tenant.emailContacto} />
+          <ContactForm
+            key={terrenoKey(terreno.proyecto_id, terreno.id_terreno)}
+            proyectoId={terreno.proyecto_id}
+            idTerreno={terreno.id_terreno}
+          />
         )}
       </div>
     </div>

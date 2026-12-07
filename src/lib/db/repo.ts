@@ -93,7 +93,7 @@ function toTerreno(r: TerrenoRow): Terreno {
   };
 }
 
-type Db = postgres.Sql | postgres.TransactionSql;
+export type Db = postgres.Sql | postgres.TransactionSql;
 
 /**
  * Libera las visitas vencidas del tenant (expiración perezosa, sin cron) y las
