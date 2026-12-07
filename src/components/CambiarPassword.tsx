@@ -3,7 +3,7 @@
 import { FormEvent, useState } from 'react';
 import { pedir } from '@/lib/pedir';
 
-export function CambiarPassword() {
+export function CambiarPassword({ endpoint = '/api/auth/password', minimo = 8 }: { endpoint?: string; minimo?: number }) {
   const [estado, setEstado] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
@@ -15,7 +15,7 @@ export function CambiarPassword() {
       return setEstado({ tipo: 'error', texto: 'Las contraseñas nuevas no coinciden.' });
     }
     setOcupado(true);
-    const r = await pedir('/api/auth/password', { method: 'POST', json: { actual: d.get('actual'), nueva: d.get('nueva') } });
+    const r = await pedir(endpoint, { method: 'POST', json: { actual: d.get('actual'), nueva: d.get('nueva') } });
     setOcupado(false);
     if (!r.ok) return setEstado({ tipo: 'error', texto: r.error });
     form.reset();
@@ -30,12 +30,12 @@ export function CambiarPassword() {
         <input name="actual" type="password" autoComplete="current-password" required className={input} />
       </label>
       <label className="block text-xs font-medium text-gray-600">
-        Nueva (mínimo 8 caracteres)
-        <input name="nueva" type="password" autoComplete="new-password" minLength={8} required className={input} />
+        Nueva (mínimo {minimo} caracteres)
+        <input name="nueva" type="password" autoComplete="new-password" minLength={minimo} required className={input} />
       </label>
       <label className="block text-xs font-medium text-gray-600">
         Repite la nueva
-        <input name="repetir" type="password" autoComplete="new-password" minLength={8} required className={input} />
+        <input name="repetir" type="password" autoComplete="new-password" minLength={minimo} required className={input} />
       </label>
       {estado && (
         <p role={estado.tipo === 'error' ? 'alert' : 'status'} className={`rounded-md px-3 py-2 text-xs ${estado.tipo === 'error' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800'}`}>

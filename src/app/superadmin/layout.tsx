@@ -17,6 +17,9 @@ export default async function SuperLayout({ children }: { children: React.ReactN
         </Link>
         <div className="flex items-center gap-3 text-xs text-gray-600">
           <span>{session.nombre}</span>
+          <Link href="/superadmin/cuenta" className="rounded-full border border-gray-300 bg-white px-3 py-1.5 hover:border-gray-400">
+            Mi contraseña
+          </Link>
           <SalirSuper />
         </div>
       </header>
