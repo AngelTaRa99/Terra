@@ -64,7 +64,8 @@ export function useProjects(
     return () => clearTimeout(t);
   }, [initial.serverNow]);
 
-  const enVivo = useInventarioEnVivo(tenantId, refresh);
+  const [diagEnVivo, setDiagEnVivo] = useState('');
+  const enVivo = useInventarioEnVivo(tenantId, refresh, setDiagEnVivo);
   const intervalo = enVivo ? REFRESH_EN_VIVO_MS : REFRESH_MS;
 
   // Refresco periódico solo con la pestaña visible, y uno inmediato al volver.
@@ -223,6 +224,7 @@ export function useProjects(
     aviso,
     guardando,
     enVivo,
+    diagEnVivo,
     setSelectedProjectId: selectProject,
     setSelectedTerrenoId: selectTerreno,
     updateTerrenoEstado,
