@@ -39,7 +39,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <div className="flex items-center gap-3 text-xs text-gray-600">
           <span>{session.nombre}</span>
           <Link href="/cuenta" className="rounded-full border border-gray-300 bg-white px-3 py-1.5 hover:border-gray-400">
-            Mi contraseña
+            Mi perfil
           </Link>
         </div>
       </header>

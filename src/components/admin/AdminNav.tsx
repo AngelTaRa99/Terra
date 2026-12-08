@@ -7,6 +7,7 @@ const ITEMS = [
   { href: '/admin', label: 'Resumen' },
   { href: '/admin/proyectos', label: 'Proyectos y precios' },
   { href: '/admin/usuarios', label: 'Usuarios' },
+  { href: '/admin/ventas', label: 'Ventas' },
   { href: '/admin/prospectos', label: 'Prospectos' },
   { href: '/admin/bitacora', label: 'Bitácora' },
 ];

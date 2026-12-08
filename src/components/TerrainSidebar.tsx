@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Terreno, TerrenoEstado } from '@/types';
 import { ContactForm } from './ContactForm';
 import { CotizacionForm } from './CotizacionForm';
+import { BotonVender } from './VentaForm';
 import { ESTADO_BADGE, ESTADO_LABEL } from '@/lib/estadoStyles';
 import { terrenoKey } from '@/lib/terrenoKey';
 import { TERRENO_ESTADOS } from '@/types';
@@ -18,6 +19,8 @@ interface TerrainSidebarProps {
   /** Mensaje para el terreno abierto (p. ej. otro vendedor se adelantó). */
   aviso?: string | null;
   guardando?: boolean;
+  /** La venta quedó registrada: el terreno pasa a vendido. */
+  onVendido?: (proyectoId: string, idTerreno: string) => void;
 }
 
 function formatVisita(ms: number): string {
@@ -36,6 +39,7 @@ export function TerrainSidebar({
   visitaEndTimes = {},
   aviso = null,
   guardando = false,
+  onVendido,
 }: TerrainSidebarProps) {
   const cerrarRef = useRef<HTMLButtonElement>(null);
   // onClose llega como función nueva en cada render: se guarda en una ref para
@@ -173,6 +177,15 @@ export function TerrainSidebar({
                 {aviso}
               </p>
             )}
+            <BotonVender
+              key={`v-${terrenoKey(terreno.proyecto_id, terreno.id_terreno)}`}
+              proyectoId={terreno.proyecto_id}
+              idTerreno={terreno.id_terreno}
+              areaM2={terreno.area_m2}
+              precioM2={terreno.precio_metro_cuadrado}
+              disponible={terreno.estado !== 'vendido' && terreno.precio_metro_cuadrado > 0}
+              onVendido={() => onVendido?.(terreno.proyecto_id, terreno.id_terreno)}
+            />
             <CotizacionForm
               key={terrenoKey(terreno.proyecto_id, terreno.id_terreno)}
               proyectoId={terreno.proyecto_id}
