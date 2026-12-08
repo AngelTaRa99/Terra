@@ -28,6 +28,7 @@ export function MapApp({ initialInventario }: MapAppProps) {
     setSelectedProjectId,
     setSelectedTerrenoId,
     updateTerrenoEstado,
+    applyTerreno,
     visitaEndTimes,
     aviso,
     guardando,
@@ -89,6 +90,7 @@ export function MapApp({ initialInventario }: MapAppProps) {
           visitaEndTimes={visitaEndTimes}
           aviso={aviso && aviso.key === selectedKey ? aviso.mensaje : null}
           guardando={guardando !== null && guardando === selectedKey}
+          onVendido={(proyectoId, id) => applyTerreno(proyectoId, id, { estado: 'vendido', visita_expira_at: null })}
         />
       </div>
     </div>

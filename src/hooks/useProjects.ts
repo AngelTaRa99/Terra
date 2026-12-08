@@ -173,7 +173,7 @@ export function useProjects(
           setAviso({
             key,
             mensaje:
-              data.motivo === 'bloqueado'
+              data.motivo === 'bloqueado' || data.motivo === 'con_venta'
                 ? data.error
                 : `Otro vendedor se adelantó: ahora está "${ESTADO_LABEL[data.estado as TerrenoEstado]}".`,
           });
@@ -228,6 +228,7 @@ export function useProjects(
     setSelectedProjectId: selectProject,
     setSelectedTerrenoId: selectTerreno,
     updateTerrenoEstado,
+    applyTerreno,
     visitaEndTimes,
   };
 }

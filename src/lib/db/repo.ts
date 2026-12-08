@@ -168,6 +168,7 @@ export type CambioEstadoResultado =
   | { tipo: 'ok'; estado: TerrenoEstado; visita_expira_at: string | null }
   | { tipo: 'conflicto'; estado: TerrenoEstado; visita_expira_at: string | null }
   | { tipo: 'bloqueado'; estado: TerrenoEstado; visita_expira_at: string | null; responsable: string | null }
+  | { tipo: 'con_venta'; estado: TerrenoEstado; visita_expira_at: string | null; folio: number }
   | { tipo: 'no_encontrado' };
 
 /**
@@ -181,6 +182,8 @@ export type CambioEstadoResultado =
  * vendido) solo lo puede cambiar quien lo puso en ese estado o un admin. Si
  * otro vendedor lo intenta devuelve 'bloqueado' con el nombre del responsable.
  * Las visitas vencidas se liberan antes, así que dejan de bloquear.
+ * Un terreno vendido con una venta activa no cambia de estado aquí: hay que
+ * cancelar la venta (devuelve 'con_venta' con su folio).
  */
 export async function cambiarEstadoTerreno(params: {
   tenantId: string;
@@ -211,6 +214,9 @@ export async function cambiarEstadoTerreno(params: {
          AND t.estado = ${esperado}::terreno_estado
          AND (t.estado = 'libre' OR t.actualizado_por IS NULL
               OR t.actualizado_por = ${usuarioId} OR ${esAdmin}::boolean)
+         AND NOT (t.estado = 'vendido' AND EXISTS (
+               SELECT 1 FROM ventas v
+                WHERE v.proyecto_id = t.proyecto_id AND v.clave_terreno = t.clave AND v.estado = 'activa'))
       RETURNING t.estado, t.visita_expira_at`;
 
     if (updated.length > 0) {
@@ -230,6 +236,11 @@ export async function cambiarEstadoTerreno(params: {
     if (!actual) return { tipo: 'no_encontrado' };
     const base = { estado: actual.estado, visita_expira_at: iso(actual.visita_expira_at) };
     if (actual.estado !== esperado) return { tipo: 'conflicto', ...base };
+    if (actual.estado === 'vendido') {
+      const [v] = await tx<{ id: string }[]>`
+        SELECT id FROM ventas WHERE proyecto_id = ${proyectoId} AND clave_terreno = ${clave} AND estado = 'activa'`;
+      if (v) return { tipo: 'con_venta', ...base, folio: Number(v.id) };
+    }
     return { tipo: 'bloqueado', ...base, responsable: actual.responsable };
   });
 }

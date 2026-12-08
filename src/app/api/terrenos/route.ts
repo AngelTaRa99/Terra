@@ -63,6 +63,17 @@ export async function PATCH(request: NextRequest) {
       { status: 409 }
     );
   }
+  if (r.tipo === 'con_venta') {
+    return NextResponse.json(
+      {
+        error: `Este terreno tiene la venta con folio ${r.folio}. Para liberarlo, un administrador debe cancelar la venta en el panel.`,
+        motivo: 'con_venta',
+        estado: r.estado,
+        visita_expira_at: r.visita_expira_at,
+      },
+      { status: 409 }
+    );
+  }
   if (r.tipo === 'conflicto') {
     return NextResponse.json(
       {

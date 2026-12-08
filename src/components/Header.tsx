@@ -120,7 +120,7 @@ export const Header = memo(function Header({
         )}
       </div>
 
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:gap-3">
+      <div className="flex shrink-0 items-center justify-end gap-2 sm:min-w-0 sm:flex-1 sm:gap-3">
         {demoEnabled && tenantOptions.length > 1 && (
         <label className="hidden items-center gap-2 text-xs text-gray-500 md:flex">
           Marca
@@ -157,9 +157,17 @@ export const Header = memo(function Header({
             >
               Prospectos
             </Link>
-            <Link href="/cuenta" title="Mi contraseña" className="hidden items-center gap-2 text-xs font-medium text-gray-700 hover:underline sm:flex">
-              <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
-              {user.nombre}
+            <Link
+              href="/cuenta"
+              title="Mi perfil: mis ventas y contraseña"
+              aria-label="Mi perfil"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-600 shadow-sm hover:border-gray-400 sm:h-auto sm:w-auto sm:gap-2 sm:border-0 sm:bg-transparent sm:text-xs sm:font-medium sm:text-gray-700 sm:shadow-none sm:hover:underline"
+            >
+              <svg className="h-4 w-4 sm:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+              </svg>
+              <span className="hidden h-2 w-2 rounded-full bg-emerald-500 sm:inline-block" />
+              <span className="hidden sm:inline">{user.nombre}</span>
             </Link>
             <button
               onClick={onLogout}

@@ -1,4 +1,5 @@
-import { PDFDocument, PDFFont, PDFImage, PDFPage, rgb, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from 'pdf-lib';
+import { dibujarPoligono, dinero, fechaLarga, hexARgb, incrustarLogo, num, textoPdf } from '@/lib/pdf/base';
 import { Coordenada, TerrenoEstado } from '@/types';
 
 /**
@@ -44,22 +45,7 @@ export function calcularCotizacion(areaM2: number, precioM2: number, plan: Datos
   return { total, enganche, saldo, mensualidad: plan.meses > 0 ? r2(saldo / plan.meses) : null };
 }
 
-/** Deja solo caracteres que las fuentes estándar del PDF pueden escribir. */
-export function textoPdf(s: string): string {
-  return s
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/[–—]/g, '-')
-    .replace(/\s+/g, ' ')
-    .split('')
-    .filter((c) => {
-      const n = c.charCodeAt(0);
-      return (n >= 0x20 && n <= 0x7e) || (n >= 0xa0 && n <= 0xff);
-    })
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+export { textoPdf };
 
 const ESTADO_TXT: Record<TerrenoEstado, string> = {
   libre: 'Disponible',
@@ -67,17 +53,6 @@ const ESTADO_TXT: Record<TerrenoEstado, string> = {
   apartado: 'Apartado',
   vendido: 'Vendido',
 };
-
-function hexARgb(hex: string) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-  const n = m ? parseInt(m[1], 16) : 0x059669;
-  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
-}
-
-const dinero = (n: number) => '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' MXN';
-const num = (n: number, d = 2) => n.toLocaleString('es-MX', { maximumFractionDigits: d });
-const fechaLarga = (d: Date) =>
-  d.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Mexico_City' });
 
 export async function generarCotizacionPdf(d: DatosCotizacion): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
@@ -104,13 +79,7 @@ export async function generarCotizacionPdf(d: DatosCotizacion): Promise<Uint8Arr
   // Encabezado con el color de la marca.
   page.drawRectangle({ x: 0, y: 792 - 96, width: 612, height: 96, color });
   let xNombre = M;
-  let logo: PDFImage | null = null;
-  try {
-    if (d.logo?.tipo === 'image/png') logo = await pdf.embedPng(d.logo.data);
-    else if (d.logo?.tipo === 'image/jpeg') logo = await pdf.embedJpg(d.logo.data);
-  } catch {
-    logo = null; // un logo dañado no impide la cotización
-  }
+  const logo = await incrustarLogo(pdf, d.logo);
   if (logo) {
     const s = logo.scaleToFit(56, 56);
     page.drawImage(logo, { x: M, y: 792 - 48 - s.height / 2, width: s.width, height: s.height });
@@ -189,32 +158,4 @@ export async function generarCotizacionPdf(d: DatosCotizacion): Promise<Uint8Arr
   t(page, `${d.marca.nombre}   ·   ${contacto}`, M, 48, { size: 8.5, c: gris });
 
   return pdf.save();
-}
-
-function dibujarPoligono(
-  page: PDFPage,
-  ring: Coordenada[],
-  caja: { x: number; y: number; w: number; h: number },
-  color: ReturnType<typeof rgb>
-) {
-  if (ring.length < 3) return;
-  const lat0 = ring.reduce((s, c) => s + c.lat, 0) / ring.length;
-  const k = Math.cos((lat0 * Math.PI) / 180);
-  const xs = ring.map((c) => c.lng * k);
-  const ys = ring.map((c) => c.lat);
-  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-  const esc = Math.min(caja.w / Math.max(maxX - minX, 1e-12), caja.h / Math.max(maxY - minY, 1e-12)) * 0.9;
-  const offX = caja.x + (caja.w - (maxX - minX) * esc) / 2;
-  const offY = caja.y + (caja.h - (maxY - minY) * esc) / 2;
-  // drawSvgPath usa y hacia abajo desde el punto de origen dado.
-  const pts = ring.map((_, i) => [(xs[i] - minX) * esc, (maxY - ys[i]) * esc]);
-  const path = `M ${pts.map((p) => `${p[0].toFixed(2)} ${p[1].toFixed(2)}`).join(' L ')} Z`;
-  page.drawSvgPath(path, {
-    x: offX,
-    y: offY + (maxY - minY) * esc,
-    color,
-    opacity: 0.18,
-    borderColor: color,
-    borderWidth: 1.5,
-  });
 }
