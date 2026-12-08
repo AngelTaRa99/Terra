@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { registrarVenta } from '@/lib/db/ventas';
-import { rateLimitByIp } from '@/lib/rateLimit';
+import { limitar } from '@/lib/rateLimit';
 import { getValidSession } from '@/lib/session';
 import { VentaBody } from '@/lib/ventas';
 
@@ -14,7 +14,7 @@ const fail = (error: string, status: number, extra?: object) => NextResponse.jso
 export async function POST(request: Request) {
   const session = await getValidSession();
   if (!session) return fail('Tu sesión expiró. Vuelve a entrar.', 401);
-  if (!rateLimitByIp(`venta:${session.userId}`, 60 * 1000, 10)) {
+  if (!(await limitar(`venta:${session.userId}`, 60 * 1000, 10))) {
     return fail('Demasiadas ventas seguidas. Espera un minuto.', 429);
   }
   const parsed = VentaBody.safeParse(await request.json().catch(() => null));

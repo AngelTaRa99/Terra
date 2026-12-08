@@ -1,0 +1,59 @@
+name: Respaldo de la base
+
+# Respaldo diario (3:00 a.m. de la Ciudad de México) de la base de Supabase,
+# cifrado con una frase secreta. El repositorio es público, así que el archivo
+# nunca se sube sin cifrar. Se guarda 30 días como artefacto de la ejecución.
+#
+# Secretos (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL     cadena de conexión "Session pooler" (puerto 5432)
+#   BACKUP_PASSPHRASE   frase larga para cifrar; guárdala aparte, sin ella no se puede restaurar
+
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Revisar secretos
+        id: cfg
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then
+            echo "::notice::Faltan SUPABASE_DB_URL o BACKUP_PASSPHRASE: no se hizo respaldo."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Respaldar y cifrar
+        if: steps.cfg.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          docker run --rm -e DB_URL postgres:17 \
+            sh -c 'pg_dump "$DB_URL" --format=custom --no-owner --no-privileges --schema=public --schema=supabase_migrations' \
+            > respaldo.dump
+          test -s respaldo.dump
+          ARCHIVO="terra-$(date -u +%F).dump.gpg"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" \
+            --symmetric --cipher-algo AES256 -o "$ARCHIVO" respaldo.dump
+          rm -f respaldo.dump
+          echo "ARCHIVO=$ARCHIVO" >> "$GITHUB_ENV"
+          ls -lh "$ARCHIVO"
+
+      - name: Guardar respaldo
+        if: steps.cfg.outputs.ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVO }}
+          path: ${{ env.ARCHIVO }}
+          retention-days: 30
+          if-no-files-found: error

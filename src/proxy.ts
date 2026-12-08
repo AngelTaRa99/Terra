@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveTenantId } from '@/lib/tenant/resolve';
 import { DEMO_TENANT_COOKIE, esRutaDePlataforma, TENANT_HEADER, ZONA_HEADER } from '@/lib/tenant/host';
 import { isDemoMode } from '@/lib/demo';
+import { nuevoNonce, politicaCsp } from '@/lib/csp';
 
 /**
  * Resuelve el tenant por host y lo pasa a la app en un header interno.
@@ -9,6 +10,20 @@ import { isDemoMode } from '@/lib/demo';
  */
 export async function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
+  const nonce = nuevoNonce();
+  const csp = politicaCsp(nonce, {
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    dev: process.env.NODE_ENV !== 'production',
+  });
+  // Next.js toma el nonce de esta cabecera de la petición para sus scripts.
+  headers.set('content-security-policy', csp);
+  headers.set('x-nonce', nonce);
+  const seguir = () => {
+    const res = NextResponse.next({ request: { headers } });
+    // Las API devuelven JSON o PDF: una CSP ahí puede impedir que el visor de PDF del navegador abra el contrato.
+    if (!request.nextUrl.pathname.startsWith('/api/')) res.headers.set('Content-Security-Policy', csp);
+    return res;
+  };
   headers.delete(TENANT_HEADER);
   headers.delete(ZONA_HEADER);
   const plataforma = esRutaDePlataforma(request.nextUrl.pathname);
@@ -22,7 +37,7 @@ export async function proxy(request: NextRequest) {
 
   if (!tenantId) {
     // /superadmin y el logo funcionan aunque el dominio no tenga marca activa.
-    if (plataforma) return NextResponse.next({ request: { headers } });
+    if (plataforma) return seguir();
     return new NextResponse('Dominio no configurado', {
       status: 404,
       headers: { 'content-type': 'text/plain; charset=utf-8' },
@@ -30,7 +45,7 @@ export async function proxy(request: NextRequest) {
   }
 
   headers.set(TENANT_HEADER, tenantId);
-  return NextResponse.next({ request: { headers } });
+  return seguir();
 }
 
 export const config = {

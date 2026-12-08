@@ -2,7 +2,7 @@ import { after, NextRequest, NextResponse } from 'next/server';
 import { crearLead, getEmailUsuario, listLeads, listVendedores } from '@/lib/db/leads';
 import { enviarCorreo } from '@/lib/email';
 import { huellaIp, ipDe, LeadBody, primerError, textoWhatsapp, waMeUrl } from '@/lib/leads';
-import { rateLimitByIp } from '@/lib/rateLimit';
+import { limitar } from '@/lib/rateLimit';
 import { getValidSession } from '@/lib/session';
 import { getRequestTenant } from '@/lib/tenant/server';
 import { BandejaLeads } from '@/types/lead';
@@ -16,7 +16,7 @@ const fail = (error: string, status: number) => NextResponse.json({ error }, { s
  */
 export async function POST(request: NextRequest) {
   const ip = ipDe(request.headers);
-  if (!rateLimitByIp(`lead:${ip}`, 10 * 60 * 1000, 8)) {
+  if (!(await limitar(`lead:${ip}`, 10 * 60 * 1000, 8))) {
     return fail('Enviaste varios mensajes seguidos. Espera unos minutos e inténtalo de nuevo.', 429);
   }
 

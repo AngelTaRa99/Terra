@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { hashPassword, setSession, verifyPassword } from '@/lib/auth';
 import { cambiarPasswordPropia, getPasswordHash } from '@/lib/db/admin';
-import { rateLimitByIp } from '@/lib/rateLimit';
+import { limitar } from '@/lib/rateLimit';
 import { getValidSession } from '@/lib/session';
 
 const Body = z.object({
@@ -17,7 +17,7 @@ const Body = z.object({
 export async function POST(request: Request) {
   const session = await getValidSession();
   if (!session) return NextResponse.json({ error: 'Tu sesión expiró. Vuelve a entrar.' }, { status: 401 });
-  if (!rateLimitByIp(`pw:${session.userId}`, 15 * 60 * 1000, 10)) {
+  if (!(await limitar(`pw:${session.userId}`, 15 * 60 * 1000, 10))) {
     return NextResponse.json({ error: 'Demasiados intentos. Espera unos minutos.' }, { status: 429 });
   }
   const parsed = Body.safeParse(await request.json().catch(() => null));

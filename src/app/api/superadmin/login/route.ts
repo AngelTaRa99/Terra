@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { setSuperSession, verifyPassword } from '@/lib/auth';
 import { findUsuarioByEmail } from '@/lib/db/repo';
 import { ipDe } from '@/lib/leads';
-import { rateLimitByIp } from '@/lib/rateLimit';
+import { limitar } from '@/lib/rateLimit';
 
 const Body = z.object({
   email: z.string().trim().toLowerCase().email().max(255),
@@ -12,7 +12,7 @@ const Body = z.object({
 
 /** Acceso de superadmin. Funciona en cualquier dominio de la plataforma. */
 export async function POST(request: Request) {
-  if (!rateLimitByIp(`super:${ipDe(request.headers)}`, 15 * 60 * 1000, 8)) {
+  if (!(await limitar(`super:${ipDe(request.headers)}`, 15 * 60 * 1000, 8))) {
     return NextResponse.json({ error: 'Demasiados intentos. Intenta más tarde.' }, { status: 429 });
   }
   const parsed = Body.safeParse(await request.json().catch(() => null));

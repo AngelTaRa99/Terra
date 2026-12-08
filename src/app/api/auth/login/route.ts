@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { findUsuarioByEmail } from '@/lib/db/repo';
 import { verifyPassword, setSession, SESSION_ROLES, SessionRol } from '@/lib/auth';
-import { rateLimitByIp } from '@/lib/rateLimit';
+import { limitar } from '@/lib/rateLimit';
 import { getRequestTenant } from '@/lib/tenant/server';
 
 const LoginBody = z.object({
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
       request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
       request.headers.get('x-real-ip') ||
       'unknown';
-    if (!rateLimitByIp(ip, 15 * 60 * 1000, 10)) {
+    if (!(await limitar(`login:${ip}`, 15 * 60 * 1000, 10))) {
       return NextResponse.json(
         { error: 'Demasiados intentos. Intenta de nuevo más tarde.' },
         { status: 429 }
