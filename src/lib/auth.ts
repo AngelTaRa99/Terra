@@ -101,3 +101,46 @@ export async function getSession(): Promise<SessionPayload | null> {
   if (!token) return null;
   return verifySessionToken(token);
 }
+// ---------- Sesión de superadmin ----------
+// Cookie aparte: la sesión normal (terra_session) nunca lleva el rol
+// superadmin, así que ninguna ruta de marca acepta a un superadmin por error.
+
+const SUPER_COOKIE = 'terra_super';
+const SUPER_TTL_SECONDS = 60 * 60 * 12;
+
+export interface SuperSessionPayload {
+  userId: string;
+  nombre: string;
+  email: string;
+  rol: 'superadmin';
+  sv: number;
+}
+
+export async function setSuperSession(payload: SuperSessionPayload): Promise<void> {
+  const store = await cookies();
+  const secure =
+    process.env.NODE_ENV === 'production' && process.env.AUTH_COOKIE_SECURE !== 'false';
+  const iat = Date.now();
+  const body = Buffer.from(
+    JSON.stringify({ ...payload, iat, exp: iat + SUPER_TTL_SECONDS * 1000 })
+  ).toString('base64url');
+  store.set(SUPER_COOKIE, `${body}.${sign(body)}`, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure,
+    path: '/',
+    maxAge: SUPER_TTL_SECONDS,
+  });
+}
+
+export async function clearSuperSession(): Promise<void> {
+  const store = await cookies();
+  store.set(SUPER_COOKIE, '', { httpOnly: true, sameSite: 'strict', path: '/', maxAge: 0 });
+}
+
+export async function getSuperSession(): Promise<SuperSessionPayload | null> {
+  const token = (await cookies()).get(SUPER_COOKIE)?.value;
+  if (!token) return null;
+  const p = verifySessionToken(token) as unknown as SuperSessionPayload | null;
+  return p && p.rol === 'superadmin' ? p : null;
+}

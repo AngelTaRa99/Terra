@@ -15,6 +15,9 @@ A multi-tenant, white-label SaaS platform for real estate agencies to manage lot
 - **Visits that expire on the server** — `en_visita` stores `visita_expira_at` (from the tenant's `visita_timeout_min`). Expired visits are released lazily on the next read; no cron needed. The map updates instantly through Supabase Realtime (a trigger broadcasts each status change to the public channel `terra:inventario:<tenant>`; the browser then re-reads the inventory from the API). Polling every 15 s (60 s while live) remains as a fallback.
 - **Leads with per-brand distribution** — The public contact form (`POST /api/leads`: zod validation, honeypot field, per-IP limit in memory and in the database via a salted IP hash) stores the lead and offers a WhatsApp button (`wa.me`) when the brand has a number. Each brand's admin picks how new leads are distributed in **/prospectos**: *automático* (round-robin to the active seller who has gone longest without one), *manual* (a pool only the admin sees; the admin assigns) or *bolsa* (a pool open to all sellers; the first to click **Tomar** keeps it). In every mode, a lead about a lot that a seller has on visit or reserved goes straight to that seller. Optional email notification through Resend.
 - **Brand admin panel (`/admin`)** — For users with the `admin` role: inventory summary (lots and value by status and project, leads by status and seller), projects (upload a KMZ/KML, server-side parsing with size and zip-bomb limits, preview before saving, publish/hide, re-upload to update geometry while keeping status and price, removing only free lots that are gone), prices per m² (inline or bulk CSV with a preview of the changes; CSV download), users (create with a one-time temporary password, change role, reset password, deactivate; any of these signs the user out everywhere), leads and the status log with filters and CSV export. Every `/api/admin/*` route re-checks the admin session and scopes by its tenant. Everyone can change their own password at `/cuenta`.
+- **Platform superadmin (`/superadmin`)** — Separate login and cookie (`terra_super`, never accepted by brand routes). Create and edit brands (id, domain, colors with live preview, contact email, WhatsApp, visit timeout), upload a logo (PNG/JPEG/WebP up to 300 KB, stored in the database and served from `/api/logo/<id>?v=<n>`), create a brand's admins with a one-time temporary password, and suspend/reactivate a brand (its site stops answering once the 60 s domain cache expires; its users' sessions end immediately). `/superadmin` works on any domain, even one without an active brand.
+- **PDF quotes** — Sellers and admins (never visitors) download a letter-size quote for a lot from its panel: brand colors and logo, client name, adviser, lot data and drawing, price, optional down payment and monthly instalments (no interest), validity date. Every quote is logged in `cotizaciones`; its id is the folio.
+- **Map accessibility** — Zoom buttons; keyboard: Tab through lots, Enter opens one, Escape closes, arrows pan, `+`/`-` zoom, `0` recenters. On phones the lot panel is a bottom sheet.
 - **Revocable sessions** — The session cookie carries `usuarios.session_version`; bumping it (`POST /api/auth/logout` with `{"todas": true}`) signs the user out everywhere.
 
 ## Tech Stack
@@ -77,7 +80,13 @@ The app connects with the database owner role, so RLS does not get in its way; t
 
 ## Adding a New Tenant
 
-Until the superadmin panel exists (Sprint 5), insert a row and its first admin (then that admin uploads the KMZ and adds sellers from `/admin`):
+Create it from **/superadmin** (no code, no SQL): brand data, logo and first admin; that admin then uploads the KMZ and adds sellers from `/admin`. First create your superadmin user once:
+
+```bash
+npm run db:superadmin -- tu@correo.com "Tu Nombre"   # prints a temporary password
+```
+
+Alternatively, with SQL:
 
 ```sql
 INSERT INTO tenants (id, nombre, dominio, tema, logo_url, email_contacto, whatsapp)

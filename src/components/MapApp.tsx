@@ -61,7 +61,8 @@ export function MapApp({ initialInventario }: MapAppProps) {
           onTerrenoClick={setSelectedTerrenoId}
           selectedTerrenoId={selectedTerrenoId}
         />
-        <div className="fixed bottom-3 left-3 z-50 flex max-w-[calc(100vw-1.5rem)] flex-wrap justify-start gap-x-4 gap-y-1.5 rounded-lg bg-white/90 px-3 py-2 text-xs text-gray-600 shadow-sm sm:bottom-4 sm:left-4 sm:max-w-none sm:gap-4 sm:px-4">
+        {/* En celular la leyenda se oculta mientras la hoja del terreno está abierta. */}
+        <div className={`fixed bottom-3 left-3 z-30 max-w-[calc(100vw-1.5rem)] flex-wrap justify-start gap-x-4 gap-y-1.5 rounded-lg bg-white/90 px-3 py-2 text-xs text-gray-600 shadow-sm sm:bottom-4 sm:left-4 sm:max-w-none sm:gap-4 sm:px-4 ${selectedTerreno ? 'hidden md:flex' : 'flex'}`}>
           {enVivo && (
             <span className="flex items-center gap-1 text-emerald-700" title="El mapa se actualiza en tiempo real">
               <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500" /> En vivo
