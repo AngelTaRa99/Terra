@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { calcularPlan } from '@/lib/ventas';
 
 interface Props {
@@ -49,7 +50,13 @@ export function VentaForm({ proyectoId, idTerreno, areaM2, precioM2, onCerrar, o
     };
     // En captura, para que Escape cierre el formulario y no la ficha del terreno.
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    // Sin scroll de fondo mientras el formulario está abierto.
+    const overflowAntes = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      document.body.style.overflow = overflowAntes;
+    };
   }, []);
 
   const plan = calcularPlan(total, forma, enganche, meses, diaPago);
@@ -103,13 +110,13 @@ export function VentaForm({ proyectoId, idTerreno, areaM2, precioM2, onCerrar, o
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/40 sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-[60] flex items-stretch justify-center bg-black/40 sm:items-center sm:p-4">
       <div
         ref={dialogo}
         role="dialog"
         aria-modal="true"
         aria-labelledby="venta-titulo"
-        className="flex h-full w-full flex-col bg-white sm:h-auto sm:max-h-[92vh] sm:max-w-xl sm:rounded-2xl sm:shadow-2xl"
+        className="flex h-[100dvh] w-full flex-col bg-white sm:h-auto sm:max-h-[92vh] sm:max-w-xl sm:rounded-2xl sm:shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 sm:px-6">
           <div>
@@ -349,7 +356,8 @@ export function BotonVender(p: Omit<Props, 'onCerrar'> & { disponible: boolean }
           Vender
         </button>
       )}
-      {abierto && <VentaForm {...p} onCerrar={() => setAbierto(false)} />}
+      {/* En un portal: dentro de la ficha quedaría atrapado en su capa y la barra superior lo taparía. */}
+      {abierto && createPortal(<VentaForm {...p} onCerrar={() => setAbierto(false)} />, document.body)}
     </>
   );
 }
