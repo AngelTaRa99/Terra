@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { calcularCotizacion, generarCotizacionPdf, textoPdf } from '@/lib/cotizacionPdf';
 import { getLogoParaPdf, getTerrenoCotizable, registrarCotizacion } from '@/lib/db/cotizaciones';
 import { getTenantById } from '@/lib/db/repo';
-import { rateLimitByIp } from '@/lib/rateLimit';
+import { limitar } from '@/lib/rateLimit';
 import { getValidSession } from '@/lib/session';
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -28,7 +28,7 @@ const Body = z
 export async function POST(request: Request) {
   const session = await getValidSession();
   if (!session) return fail('Tu sesión expiró. Vuelve a entrar.', 401);
-  if (!rateLimitByIp(`cot:${session.userId}`, 60 * 1000, 20)) {
+  if (!(await limitar(`cot:${session.userId}`, 60 * 1000, 20))) {
     return fail('Demasiadas cotizaciones seguidas. Espera un minuto.', 429);
   }
   const parsed = Body.safeParse(await request.json().catch(() => null));

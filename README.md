@@ -1,155 +1,154 @@
-# Terra — GIS White-Label Sales Management Platform
+# Terra: mapa de venta de terrenos en marca blanca
 
-A multi-tenant, white-label SaaS platform for real estate agencies to manage lot and subdivision sales through interactive GIS maps. Terra enables property developers and brokers to display available lots, track sales status, and capture leads — all fully customizable per agency brand.
+Plataforma SaaS multi-marca para lotificadoras e inmobiliarias. Cada marca muestra sus fraccionamientos en un mapa interactivo con su dominio, logo y colores; sus vendedores controlan el estado de cada terreno, captan prospectos, emiten cotizaciones y registran ventas con contrato y comprobante en PDF.
 
-## Features
+## Qué hace
 
-- **Interactive GIS Map** — SVG-based map with drag, pan, pinch-to-zoom, and mouse-wheel zoom. Polygons are color-coded by status (available, under visit, reserved, sold).
-- **Multi-tenant by domain** — One codebase and one Postgres database. `src/proxy.ts` resolves the tenant from the request host and passes it to the app in an internal header (any client-sent value is discarded). Every query is scoped by `tenant_id`.
-- **Server-side theming** — The root layout reads the tenant row and injects `--color-primary`, `--color-secondary`, `--color-accent` and `--color-map-bg` into `<html>`, so there is no color flash on load.
-- **Single source of truth** — Projects and lots live only in the database. The public inventory shows only published projects of the current tenant.
-- **KML/KMZ parsing** — The parser (server-side, `@xmldom/xmldom`, no external entities) computes area, perimeter and side lengths from the polygon geometry (closing point removed). Status and price per m² are read from the description when present. KMZ files are uploaded from the admin panel; the original file is not stored.
-- **Seller access** — Signed HTTP-only session cookie + scrypt passwords. A seller can only sign in on their own tenant's domain, and can only change lots of their own tenant.
-- **Server-authoritative lot status** — Each change is a conditional `UPDATE` (the status the seller was looking at must still be current), so if another seller got there first the API answers `409` and the UI shows the current status. Every change and every automatic release is logged in `terreno_eventos`.
-- **Ownership of held lots** — A lot that is not free (on visit, reserved or sold) can only be changed by the seller who set that status or by an admin; other sellers get `409` with who holds it. Expired visits stop blocking.
-- **Visits that expire on the server** — `en_visita` stores `visita_expira_at` (from the tenant's `visita_timeout_min`). Expired visits are released lazily on the next read; no cron needed. The map updates instantly through Supabase Realtime (a trigger broadcasts each status change to the public channel `terra:inventario:<tenant>`; the browser then re-reads the inventory from the API). Polling every 15 s (60 s while live) remains as a fallback.
-- **Leads with per-brand distribution** — The public contact form (`POST /api/leads`: zod validation, honeypot field, per-IP limit in memory and in the database via a salted IP hash) stores the lead and offers a WhatsApp button (`wa.me`) when the brand has a number. Each brand's admin picks how new leads are distributed in **/prospectos**: *automático* (round-robin to the active seller who has gone longest without one), *manual* (a pool only the admin sees; the admin assigns) or *bolsa* (a pool open to all sellers; the first to click **Tomar** keeps it). In every mode, a lead about a lot that a seller has on visit or reserved goes straight to that seller. Optional email notification through Resend.
-- **Brand admin panel (`/admin`)** — For users with the `admin` role: inventory summary (lots and value by status and project, leads by status and seller), projects (upload a KMZ/KML, server-side parsing with size and zip-bomb limits, preview before saving, publish/hide, re-upload to update geometry while keeping status and price, removing only free lots that are gone), prices per m² (inline or bulk CSV with a preview of the changes; CSV download), users (create with a one-time temporary password, change role, reset password, deactivate; any of these signs the user out everywhere), leads and the status log with filters and CSV export. Every `/api/admin/*` route re-checks the admin session and scopes by its tenant. Everyone can change their own password at `/cuenta`.
-- **Platform superadmin (`/superadmin`)** — Separate login and cookie (`terra_super`, never accepted by brand routes). Create and edit brands (id, domain, colors with live preview, contact email, WhatsApp, visit timeout), upload a logo (PNG/JPEG/WebP up to 300 KB, stored in the database and served from `/api/logo/<id>?v=<n>`), create a brand's admins with a one-time temporary password, and suspend/reactivate a brand (its site stops answering once the 60 s domain cache expires; its users' sessions end immediately). `/superadmin` works on any domain, even one without an active brand.
-- **PDF quotes** — Sellers and admins (never visitors) download a letter-size quote for a lot from its panel: brand colors and logo, client name, adviser, lot data and drawing, price, optional down payment and monthly instalments (no interest), validity date. Every quote is logged in `cotizaciones`; its id is the folio.
-- **Sales with contract and receipt** — A "Vender" button on each lot (sellers and admins) captures buyer, optional beneficiary and payment plan (cash, or down payment + monthly instalments on a fixed day). In one transaction the lot becomes *vendido* and the sale is stored in `ventas` with a copy of the lot, price and seller data (its id is the folio). Two printable PDFs: a generic sale contract (demo template with a watermark, lot sketch and payment calendar annexes) and a one-page receipt for the seller. Sellers see their sales in *Mi perfil* (`/cuenta`); admins see all of them in `/admin/ventas` and can cancel one, which frees the lot. A sold lot with an active sale can't be changed from the status selector.
-- **Map accessibility** — Zoom buttons; keyboard: Tab through lots, Enter opens one, Escape closes, arrows pan, `+`/`-` zoom, `0` recenters. On phones the lot panel is a bottom sheet.
-- **Revocable sessions** — The session cookie carries `usuarios.session_version`; bumping it (`POST /api/auth/logout` with `{"todas": true}`) signs the user out everywhere.
+- **Mapa interactivo** — Mapa SVG propio (sin SDK de mapas): arrastrar, pellizcar, rueda del ratón, botones de zoom y teclado (Tab recorre los terrenos, Enter abre, Escape cierra, flechas mueven, `+`/`-` acercan, `0` centra). Cada terreno se colorea por estado: libre, en visita, apartado, vendido. En celular la ficha del terreno es una hoja inferior.
+- **Multi-marca por dominio** — Un solo código y una sola base Postgres. `src/proxy.ts` resuelve la marca por el host y la pasa a la app en una cabecera interna (la que mande el navegador se descarta). Toda consulta lleva `tenant_id`.
+- **Tema desde el servidor** — El layout inyecta los colores de la marca en `<html>`, sin parpadeo al cargar.
+- **KML/KMZ** — El admin sube el KMZ del fraccionamiento; el servidor lo lee (sin entidades externas, con límites de tamaño y de zip-bomb), calcula área, perímetro y medidas de cada lado, y muestra una vista previa antes de guardar. Al volver a subirlo se actualiza la geometría y se conservan estado y precio. El archivo original no se guarda.
+- **Estados que decide el servidor** — Cada cambio es un `UPDATE` condicional: si otro vendedor se adelantó, la API responde `409` y la pantalla muestra el estado real. Un terreno en visita, apartado o vendido solo lo cambia quien lo puso así o un admin. Las visitas caducan en el servidor (`visita_expira_at`) sin cron. Todo cambio queda en la bitácora `terreno_eventos`.
+- **Mapa en vivo** — Con Supabase Realtime cada cambio llega al instante a todos los navegadores; si no hay conexión, refresco cada 15 s.
+- **Prospectos con reparto por marca** — Formulario público con validación, campo trampa y límite por IP. Botón de WhatsApp. El admin elige el reparto: *automático* (turno al vendedor que lleva más tiempo sin uno), *manual* (el admin asigna) o *bolsa* (el primero que pulsa **Tomar**). Un prospecto sobre un terreno que alguien tiene en visita o apartado va directo a esa persona. Aviso por correo opcional (Resend).
+- **Panel del admin de la marca (`/admin`)** — Resumen de inventario y prospectos, proyectos (subir KMZ, publicar u ocultar), precios por m² (uno por uno o CSV), usuarios (alta con contraseña temporal, rol, restablecer, desactivar), ventas, prospectos y bitácora con filtros y exportación CSV.
+- **Superadmin de la plataforma (`/superadmin`)** — Acceso y cookie aparte. Alta y edición de marcas (dominio, colores con vista previa, logo hasta 300 KB guardado en la base, contacto, WhatsApp, duración de visita), alta de admins de cada marca y suspensión (el sitio deja de responder en menos de 60 s y las sesiones terminan al momento). Cambio de contraseña propia en `/superadmin/cuenta`.
+- **Cotización en PDF** — Solo vendedores y admins. Hoja carta con logo y colores de la marca, datos y dibujo del terreno, precio, plan de pagos opcional y vigencia. Cada cotización queda registrada con folio.
+- **Ventas con contrato y comprobante** — Botón **Vender** en cada terreno: comprador, beneficiario opcional y forma de pago (contado, o enganche más mensualidades en un día fijo). En una sola transacción el terreno queda vendido y la venta se guarda con copia de los datos (su id es el folio). Dos PDF listos para imprimir: contrato genérico de demostración (con marca de agua, croquis y calendario de pagos) y comprobante de una hoja para el vendedor. Cada vendedor ve sus ventas en **Mi perfil** (`/cuenta`); el admin las ve todas en `/admin/ventas` y puede cancelar una, lo que libera el terreno.
+- **Sesiones revocables** — La cookie lleva `session_version`; subirlo cierra todas las sesiones de ese usuario.
 
-## Tech Stack
+## Seguridad
 
-| Layer        | Technology                                   |
-|-------------|---------------------------------------------|
-| Framework   | Next.js 16 (App Router, Proxy)              |
-| Language    | TypeScript (strict)                         |
-| Styling     | Tailwind CSS + CSS Custom Properties        |
-| Map         | Custom SVG renderer (no external map SDK)   |
-| Database    | Supabase Postgres via `postgres` (server-only), RLS deny-all |
-| Validation  | zod in route handlers                       |
-| Auth        | Session cookie (HMAC-signed) + scrypt passwords, tenant-scoped |
-| Tests       | Vitest (unit + Postgres integration)        |
+- Contraseñas con scrypt y cookie de sesión firmada (HMAC), HTTP-only.
+- Aislamiento por marca en cada consulta; un usuario de otra marca recibe 404. Pruebas automáticas lo verifican.
+- RLS activado sin políticas: los roles `anon` y `authenticated` de Supabase no ven nada, así que la llave pública no expone datos.
+- **Content-Security-Policy con nonce** por petición (`src/lib/csp.ts`): solo corren los scripts de la app. Además HSTS, `nosniff`, `X-Frame-Options` y `Permissions-Policy`.
+- **Límite de peticiones** en login, contraseñas, prospectos, cotizaciones y ventas. Con Upstash Redis el contador se comparte entre todas las instancias de Vercel; sin Upstash usa memoria por instancia.
+- **Aviso de errores** (`src/instrumentation.ts`): cada error del servidor queda en los logs de Vercel como una línea JSON y, con `ALERTAS_EMAIL`, llega un correo (máximo uno cada 30 min por error). Nunca incluye cookies ni datos de la petición.
+- **Respaldo diario cifrado** de la base con GitHub Actions (`.github/workflows/respaldo.yml`), ver abajo.
 
-## Project Structure
+## Tecnología
+
+| Capa | Tecnología |
+|------|------------|
+| Framework | Next.js 16 (App Router, Proxy) |
+| Lenguaje | TypeScript estricto |
+| Estilos | Tailwind CSS + variables CSS por marca |
+| Mapa | Renderizador SVG propio |
+| Base de datos | Supabase Postgres con `postgres` (solo servidor), RLS denegar-todo |
+| Validación | zod en cada ruta |
+| PDF | pdf-lib (fuentes estándar, sin dependencias nativas) |
+| Pruebas | Vitest (unitarias + integración con Postgres) |
+
+## Estructura
 
 ```
 supabase/
-├── migrations/        # SQL schema (tenants, usuarios, proyectos, terrenos, eventos, leads) + RLS
-└── seed/kml/          # Sample subdivisions used by `npm run db:seed`
-scripts/db/
-├── migrate.ts         # Applies pending migrations (tracked in terra_migrations)
-└── seed.ts            # Demo tenants, projects (from KML) and demo sellers
+├── migrations/            # Esquema SQL (nunca se edita una migración ya aplicada)
+├── migrations-bundle.sql  # Todas las migraciones en un script para el SQL Editor
+└── seed/kml/              # Fraccionamientos de ejemplo
+scripts/db/                # migrate, seed, create-admin, create-superadmin, bundle
 src/
-├── proxy.ts           # Host → tenant resolution (cached 60 s)
-├── app/
-│   ├── api/terrenos/  # GET inventory of the host tenant · PATCH status (session tenant)
-│   ├── api/auth/      # login / demo / logout / me
-│   ├── layout.tsx     # Server layout: tenant theme + TenantProvider
-│   └── page.tsx       # Loads the tenant's published projects
-├── components/        # Header, MapApp, MapContainer, TerrainSidebar, ContactForm
-├── hooks/             # useProjects (inventory + visit timers), useAuth
-├── lib/
-│   ├── db/            # client.ts (connection) · repo.ts (tenant-scoped queries)
-│   ├── tenant/        # host.ts (helpers) · resolve.ts · server.ts (getRequestTenant)
-│   ├── geo.ts         # Ring normalization, area, perimeter, centroid
-│   ├── kmlParser.ts   # KML/KMZ → Terreno[]
-│   └── auth.ts        # scrypt hashing + signed session cookies
-└── types/
+├── proxy.ts               # Host → marca, CSP con nonce
+├── instrumentation.ts     # Aviso de errores del servidor
+├── app/                   # Páginas (mapa, /admin, /superadmin, /cuenta) y rutas /api
+├── components/            # Mapa, ficha del terreno, formularios, panel
+├── hooks/                 # Inventario en vivo, sesión
+└── lib/                   # db/ (consultas por marca), PDF, KML, auth, csp, rateLimit, alertas
 ```
 
-## Database setup (Supabase)
+## Instalar la base (Supabase)
 
-1. Create a Supabase project. In **Project Settings → Database** copy two connection strings:
-   - **Direct / Session pooler (port 5432)** for migrations and seed.
-   - **Transaction pooler (port 6543)** for the app on Vercel.
-2. Apply the schema and sample data from your machine:
+**Desde el celular o sin terminal:** en Supabase → **SQL Editor**, pega todo `supabase/migrations-bundle.sql` y presiona **Run**. Se puede repetir: salta lo que ya está aplicado. Después de agregar una migración nueva se regenera con `bash scripts/db/build-migrations-bundle.sh`.
 
-   ```bash
-   DATABASE_URL="postgres://...:5432/postgres" NEXT_PUBLIC_DEMO=true npm run db:setup
-   ```
+**Con terminal:**
 
-   `db:migrate` and `db:seed` are idempotent. Omit `NEXT_PUBLIC_DEMO=true` to skip the demo sellers.
-3. In Vercel, set `DATABASE_URL` (port 6543), `AUTH_SECRET`, `DEFAULT_TENANT_ID` and, for the public demo, `NEXT_PUBLIC_DEMO=true`. Redeploy.
+1. En **Project Settings → Database** copia dos cadenas de conexión:
+   - **Session pooler (puerto 5432)** para migraciones y seed.
+   - **Transaction pooler (puerto 6543)** para la app en Vercel.
+2. `DATABASE_URL="postgres://...:5432/postgres" NEXT_PUBLIC_DEMO=true npm run db:setup` (sin `NEXT_PUBLIC_DEMO` no crea vendedores de demo).
 
-**Live map (optional).** After `npm run db:migrate`, the `terra_terreno_cambio` trigger broadcasts status changes. In Supabase → **Realtime → Settings**, keep **"Allow public access"** enabled (the inventory channel is public). Then set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel and redeploy. The legend shows **En vivo** when connected.
+**Mapa en vivo (opcional).** En Supabase → **Realtime → Settings** deja activo **"Allow public access"** y pon `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` en Vercel. La leyenda muestra **En vivo** cuando conecta.
 
-The app connects with the database owner role, so RLS does not get in its way; the `anon` and `authenticated` roles have no access at all, so a leaked Supabase public key exposes nothing.
+## Alta de una marca nueva
 
-## Adding a New Tenant
+Todo desde **/superadmin**, sin código: datos de la marca, logo y primer admin. Ese admin sube el KMZ y da de alta a sus vendedores en `/admin`.
 
-Create it from **/superadmin** (no code, no SQL): brand data, logo and first admin; that admin then uploads the KMZ and adds sellers from `/admin`. First create your superadmin user once:
+Para crear tu usuario superadmin la primera vez: `npm run db:superadmin -- tu@correo.com "Tu Nombre"` (imprime una contraseña temporal), o un `INSERT` en el SQL Editor con una contraseña ya cifrada. Formato del hash: `salt:hash` con scrypt (64 bytes, la sal en hex se usa como texto).
+
+Apunta el dominio de la marca a Vercel y se sirve con su marca.
+
+## Primer cliente real (checklist)
+
+1. **Vercel Pro** (el plan Hobby no permite uso comercial) y el dominio de la marca agregado en Vercel → Domains.
+2. Quitar `NEXT_PUBLIC_DEMO` en Vercel y volver a desplegar: el modo demo deja entrar a cualquiera como vendedor o admin.
+3. `AUTH_SECRET` largo y aleatorio (32+ caracteres).
+4. Upstash Redis (plan gratis): `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN`.
+5. Resend con dominio verificado (`RESEND_API_KEY`, `RESEND_FROM`) y `ALERTAS_EMAIL` con tu correo.
+6. Secretos del respaldo en GitHub (ver abajo) y una ejecución manual para comprobarlo.
+7. Crear la marca en `/superadmin`, subir su KMZ real y capturar precios.
+8. Revisar con un abogado el contrato de ejemplo antes de usarlo con clientes.
+
+## Respaldos
+
+`.github/workflows/respaldo.yml` hace cada día a las 3:00 a.m. (Ciudad de México) un `pg_dump` de la base, lo cifra con AES-256 y lo guarda 30 días como artefacto de la ejecución. Como el repositorio es público, el archivo nunca se sube sin cifrar.
+
+En GitHub → **Settings → Secrets and variables → Actions** crea:
+
+- `SUPABASE_DB_URL`: cadena **Session pooler** (puerto 5432).
+- `BACKUP_PASSPHRASE`: una frase larga. Guárdala aparte: sin ella no se puede restaurar.
+
+Para probarlo: **Actions → Respaldo de la base → Run workflow**. Para restaurar, descarga el artefacto y:
 
 ```bash
-npm run db:superadmin -- tu@correo.com "Tu Nombre"   # prints a temporary password
+gpg -d terra-AAAA-MM-DD.dump.gpg > terra.dump
+pg_restore --no-owner --clean --if-exists -d "postgres://...:5432/postgres" terra.dump
 ```
 
-Alternatively, with SQL:
-
-```sql
-INSERT INTO tenants (id, nombre, dominio, tema, logo_url, email_contacto, whatsapp)
-VALUES ('nueva-agencia', 'Nueva Agencia', 'nueva.terra-saas.com',
-        '{"primary":"#0f766e","secondary":"#0369a1","accent":"#ca8a04","mapBackground":"#f8fafc"}',
-        '/logos/nueva-logo.svg', 'ventas@nueva-agencia.com', '528112345678');
--- whatsapp: digits with country code (Mexico: 52 + 10 digits); NULL hides the button.
-```
-
-Then create its first admin (prints a temporary password; run it again to reset a forgotten one):
-
-```bash
-npm run db:admin -- nueva-agencia jefa@nueva-agencia.com "Nombre Apellido"
-```
-
-Point the domain to Vercel and it will be served with that brand. No code changes.
-
-## Getting Started
+## Desarrollo local
 
 ```bash
 npm install
-cp .env.example .env.local   # adjust DATABASE_URL
-npm run db:setup             # needs a running Postgres
-npm run dev
+cp .env.example .env.local   # ajusta DATABASE_URL
+npm run db:setup             # necesita Postgres corriendo
+npm run dev                  # http://localhost:3000
 ```
 
-The development server starts at `http://localhost:3000`. Unknown hosts such as `localhost` use `DEFAULT_TENANT_ID`. In demo mode the **Marca** selector switches tenants (it signs you out, since sessions belong to one tenant).
+Los hosts desconocidos (como `localhost`) usan `DEFAULT_TENANT_ID`. En modo demo el selector **Marca** cambia de marca.
 
-Checks (the same ones CI runs on every PR, with a Postgres service):
+Revisiones (las mismas que corre el CI en cada PR, con Postgres):
 
 ```bash
 npm run lint
 npm run typecheck
-npm test        # integration tests run when DATABASE_URL is set
+npm test        # las de integración corren si hay DATABASE_URL
 npm run build
 ```
 
-### Demo access
+### Acceso demo
 
-With `NEXT_PUBLIC_DEMO=true`, click **Acceso vendedor**, then **Vendedor 1**, **Vendedor 2** or **Admin** under *Modo demo*. The server signs you in as that demo user of the current brand (creating it if missing); no password is shipped to the browser. Use a different one in each browser to test several users at once.
+Con `NEXT_PUBLIC_DEMO=true`: **Acceso vendedor** → **Vendedor 1**, **Vendedor 2** o **Admin**. El servidor inicia sesión como ese usuario de la marca actual; no se manda ninguna contraseña al navegador.
 
-| Tenant                | Sellers               | Admin |
-|-----------------------|-----------------------|-------|
-| Inmobiliaria Alpha    | `vendedor@alpha.com`, `vendedor2@alpha.com` | `admin.demo@alpha.com` |
-| Beta Bienes Raíces    | `vendedor@beta.com`, `vendedor2@beta.com`   | `admin.demo@beta.com` |
+| Marca | Vendedores | Admin |
+|-------|-----------|-------|
+| Inmobiliaria Alpha | `vendedor@alpha.com`, `vendedor2@alpha.com` | `admin.demo@alpha.com` |
+| Beta Bienes Raíces | `vendedor@beta.com`, `vendedor2@beta.com` | `admin.demo@beta.com` |
 
-Demo mode lets anyone sign in as a seller or admin of the demo brands, so they can read the leads in **/prospectos**. Turn it off before real customers use the form.
+## Variables de entorno
 
-To log in with the form instead, set `DEMO_PASSWORD` before running the seed.
-
-## Environment Variables
-
-| Variable             | Description |
-|----------------------|-------------|
-| `DATABASE_URL`       | Postgres connection string (server only) |
-| `DATABASE_POOL_MAX`  | Optional max connections per instance (default 5) |
-| `DEFAULT_TENANT_ID`  | Tenant for unregistered hosts (localhost, Vercel previews). Empty = 404 |
-| `AUTH_SECRET`        | Secret used to sign session cookies (long random value in prod) |
-| `AUTH_COOKIE_SECURE` | Set `false` to test the production build over plain HTTP locally |
-| `NEXT_PUBLIC_SUPABASE_URL` | Optional. Supabase project URL, enables live map updates (build-time) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional. Supabase public anon/publishable key (never the service role key) |
-| `NEXT_PUBLIC_DEMO`   | `true` enables **Modo demo**, the brand selector and demo sellers in the seed (build-time) |
-| `DEMO_PASSWORD`      | Optional password for the seeded demo sellers; random if empty |
-| `RESEND_API_KEY`     | Optional. Emails each new lead to the brand's `email_contacto` and to the assigned seller |
-| `RESEND_FROM`        | Optional sender, e.g. `Terra <avisos@tudominio.com>` (domain verified in Resend). Default `onboarding@resend.dev`, which only delivers to your own Resend account email |
+| Variable | Descripción |
+|----------|-------------|
+| `DATABASE_URL` | Conexión a Postgres (solo servidor). En Vercel, puerto 6543 |
+| `DATABASE_POOL_MAX` | Opcional, conexiones por instancia (5 por defecto) |
+| `DEFAULT_TENANT_ID` | Marca para hosts no registrados (localhost, previews). Vacío = 404 |
+| `AUTH_SECRET` | Secreto para firmar las cookies de sesión |
+| `AUTH_COOKIE_SECURE` | `false` solo para probar el build de producción por HTTP en local |
+| `NEXT_PUBLIC_SUPABASE_URL` | Opcional. URL del proyecto Supabase, activa el mapa en vivo (en build) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Opcional. Llave pública anon (nunca la service role) |
+| `NEXT_PUBLIC_DEMO` | `true` activa el modo demo (en build). **Quitar con clientes reales** |
+| `DEMO_PASSWORD` | Opcional, contraseña de los vendedores demo del seed |
+| `RESEND_API_KEY` | Opcional. Correos de prospectos y alertas |
+| `RESEND_FROM` | Opcional, remitente con dominio verificado en Resend |
+| `ALERTAS_EMAIL` | Opcional. Correo(s) separados por coma que reciben los errores del servidor |
+| `UPSTASH_REDIS_REST_URL` | Opcional. Upstash Redis para el límite de peticiones compartido |
+| `UPSTASH_REDIS_REST_TOKEN` | Opcional. Token REST de Upstash |
